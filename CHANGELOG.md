@@ -1,5 +1,9 @@
 # Changes
 
+## Next
+
+- New: the guard also stands in front of payouts through RazorpayX: `company = "razorpay-payouts"`. The same invoice is never paid twice, one person isn't paid once by bank and once by UPI, and next week's pay goes out without a question. Try it with `forkodds guard --demo razorpay-payouts`.
+
 ## 0.4.0
 
 - New: `forkodds guard` stands between your agent and the real Stripe or Razorpay. It keeps the same refund from going out twice, unusual ones wait for a person, and one button holds them all. Try it with `forkodds guard --demo`.

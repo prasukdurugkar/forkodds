@@ -90,7 +90,7 @@ class Messenger:
                     # The address itself is a secret, so it is not in this line.
                     name = type(problem).__name__
                     print(
-                        f"A message about a waiting refund wasn't sent ({name}).", file=sys.stderr
+                        f"A message that a person is needed wasn't sent ({name}).", file=sys.stderr
                     )
                     return
                 time.sleep(pause)
@@ -135,8 +135,8 @@ class Service:
         self.ledger.close()
 
     def problem(self) -> str:
-        """Why the company doesn't accept us, or nothing. Asks for one refund, and changes none."""
-        answer = self._send(Call("GET", "/v1/refunds"))
+        """Why the company doesn't accept us, or nothing. Only looks, and changes nothing."""
+        answer = self._send(self.company.hello(self.rules.accounts))
         name = self.company.name
         if answer is None:
             return f"{name} can't be reached from here."
@@ -149,7 +149,7 @@ class Service:
             try:
                 self.guard.check()
             except Exception as problem:  # The next round must still happen.
-                print(f"The guard couldn't check open refunds: {problem!r}", file=sys.stderr)
+                print(f"The guard couldn't check what is open: {problem!r}", file=sys.stderr)
 
     # The door for agents.
 
@@ -178,7 +178,10 @@ class Service:
         with anyio.move_on_after(self.rules.answer_within) as waited:
             await self._places.acquire()
         if waited.cancelled_caught:
-            text = "Too many refunds are being worked on. Nothing was sent. Try again later."
+            text = (
+                f"Too many {self.company.thing}s are being worked on. Nothing was sent. Try again "
+                "later."
+            )
             return _answer(self.company.refusal(text, "guard_busy", 503))
         try:
             # A refund that was started is finished, even if the agent hangs up in the middle.
@@ -192,6 +195,7 @@ class Service:
         month = time.time() - 30 * DAY
         return {
             "company": self.company.name,
+            "thing": self.company.thing,
             "test_key": self.test_key,
             "only_watch": self.rules.only_watch,
             "stopped": self.ledger.stopped(),
@@ -219,13 +223,18 @@ class Service:
         return self._changed_line
 
     def _rules(self) -> list[str]:
-        rules = self.rules
+        rules, company = self.rules, self.company
         lines = [
             f"it is more than {rules.show(rules.ask_above)}",
             f"more than {rules.show(rules.a_day)} would go out in 24 hours",
-            f"{rules.refunds_a_day:,} refunds went out in 24 hours",
+            f"{rules.refunds_a_day:,} {company.thing}s went out in 24 hours",
         ]
-        if rules.once:
+        days = f"{rules.again_after_days:g} day{'s' * (rules.again_after_days != 1)}"
+        if company.renews:
+            lines.append("something was already paid for the same reference")
+        if rules.once and company.renews:
+            lines.append(f"the person was already paid in the last {days}")
+        elif rules.once:
             lines.append("the payment was refunded before")
         else:
             lines.append("it looks like one that was already sent, and it can't tell them apart")
@@ -239,6 +248,7 @@ class Service:
         earlier = self.ledger.of_payment(entry.company, entry.account, entry.payment)
         return kept | {
             "money": show(entry.amount, entry.currency),
+            "about": str(entry.more.get("narration") or ""),
             "refund": ((entry.answer or {}).get("body") or {}).get("id", ""),
             "earlier": [
                 {
@@ -268,14 +278,14 @@ class Service:
         elif choice in ("went_through", "no_refund"):
             entry = self.guard.explain(id, who, choice == "went_through")
         else:
-            raise CannotDecide("Choose what to do with this refund.")
+            raise CannotDecide(f"Choose what to do with this {self.company.thing}.")
         return self._show(entry)
 
     def export(self) -> Response:
         """The whole log as a table, oldest line first."""
         text = io.StringIO()
         write = csv.writer(text)
-        write.writerow(["line", "time (UTC)", "refund", "who", "did", "seal"])
+        write.writerow(["line", "time (UTC)", self.company.thing, "who", "did", "seal"])
         for row in self.ledger.whole_log():
             at = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(row["at"]))
             cells = [row["id"], at, row["refund"], row["who"], row["did"], row["seal"]]

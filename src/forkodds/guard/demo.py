@@ -4,6 +4,8 @@ import json
 import math
 import random
 import threading
+import time
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
@@ -13,19 +15,22 @@ from forkodds.gateway import ToolAnswer, ToolRequest, call_api, read_body
 from forkodds.guard import MARK, CannotDecide, Guard
 from forkodds.guard.companies import Answer, Call
 from forkodds.guard.rules import Rules, show
-from forkodds.worlds import PAYMENTS
+from forkodds.worlds import GUARDED
+from forkodds.worlds.payments.payouts import ACCOUNT, RazorpayPayouts
 
 
 class PretendCompany:
     """Answers the guard like the real company would. It can be told to stay silent once."""
 
     def __init__(self, company: str) -> None:
-        kind = PAYMENTS[company]
+        kind = GUARDED[company]
         self.world = kind(replace(kind.usual, no_answer=0))
         self.silent = False
         """The next refund goes through, but its answer gets lost."""
         self.world.fault = self._fault  # type: ignore[method-assign, assignment]
         self.tools = self.world.tools()
+        if isinstance(self.world, RazorpayPayouts):
+            self.world.opened = int(time.time())
         self._lock = threading.Lock()
 
     def __call__(self, call: Call) -> Answer | None:
@@ -55,12 +60,14 @@ class PretendCompany:
 
 def rules_for(company: str) -> Rules:
     """Small enough that one of the pretend customers needs a person."""
-    usual = PAYMENTS[company].usual
+    usual = GUARDED[company].usual
     owed = sorted(case.refund for case in usual.cases)
     above = _round_up(owed[-2])
     ask_above = above if above < owed[-1] else owed[-2]
+    day = _round_up(sum(owed) * 2)
+    accounts = (ACCOUNT,) if company == "razorpay-payouts" else ()
     return Rules(
-        company, usual.currency, round(ask_above * 100), round(_round_up(sum(owed) * 2) * 100)
+        company, usual.currency, round(ask_above * 100), round(day * 100), accounts=accounts
     )
 
 
@@ -99,23 +106,36 @@ class Demo:
         if case is None:
             raise CannotDecide("Choose one of the customers.")
         amount = round(case.refund * 100)
-        call = self._kind.create(payment, amount, {}, "")
+        call = self._call(payment, amount)
         sent = {"content-type": call.kind}
         self.company.silent = silent
         if through_guard:
-            body = _without_notes(call)
-            answer: Answer | None = guard.handle(self.AGENT, call.method, call.path, "", body, sent)
+            answer: Answer | None = guard.handle(
+                self.AGENT, call.method, call.path, "", call.body, sent
+            )
         else:
-            answer = self.company(replace(call, body=_without_notes(call), headers={}))
+            answer = self.company(call)
         self.company.silent = False
         return {"said": self._words(answer), "did": answer.headers.get(MARK, "") if answer else ""}
+
+    def _call(self, payment: str, amount: int) -> Call:
+        """What a simple agent sends."""
+        if self._kind.renews:
+            # RazorpayX insists on a key, so a careless agent makes up a new one for each try.
+            more = {"fund_account_id": payment, "mode": "IMPS", "purpose": "payout"}
+            call = self._kind.create(payment, amount, more, str(uuid.uuid4()))
+            body = {k: v for k, v in json.loads(call.body).items() if k != "notes"}
+            return self._kind.on_account(replace(call, body=json.dumps(body).encode()), ACCOUNT)
+        call = self._kind.create(payment, amount, {}, "")
+        return replace(call, body=_without_notes(call), headers={})
 
     def _words(self, answer: Answer | None) -> str:
         name = self._kind.name
         if answer is None:
             return f"{name} gave no answer. The agent can't know whether the money went out."
         if answer.status < 300:
-            return f"Refund {answer.body.get('id', '')} of {self._amount(answer)}."
+            thing = self._kind.thing.capitalize()
+            return f"{thing} {answer.body.get('id', '')} of {self._amount(answer)}."
         problem = answer.body.get("error") or {}
         return str(problem.get("message") or problem.get("description") or "It was turned down.")
 

@@ -180,14 +180,14 @@ def _parser() -> argparse.ArgumentParser:
     new.set_defaults(run=_new)
 
     guard = commands.add_parser(
-        "guard", help="keep your real agent from refunding twice, and ask a person when unsure"
+        "guard", help="keep your real agent from paying twice, and ask a person when unsure"
     )
     guard.add_argument("settings", nargs="?", type=Path, help=f"a file with [guard] ({SETTINGS})")
     guard.add_argument(
         "--demo",
         nargs="?",
         const="razorpay",
-        choices=["razorpay", "stripe"],
+        choices=["razorpay", "stripe", "razorpay-payouts"],
         help="try it with a pretend company: no key, no money",
     )
     team = commands.add_parser("team", help="run the dashboard that a team shares")

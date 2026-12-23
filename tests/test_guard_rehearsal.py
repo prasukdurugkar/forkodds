@@ -1,6 +1,7 @@
 """An agent that pays twice, with the guard between it and the pretend company."""
 
 import json
+import uuid
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -17,7 +18,8 @@ from forkodds.live import Connection, FunctionAgent, LiveProcess
 from forkodds.project import read_project
 from forkodds.study import Plan, Report, study
 from forkodds.world import WorldError
-from forkodds.worlds import PAYMENTS
+from forkodds.worlds import GUARDED
+from forkodds.worlds.payments.payouts import ACCOUNT
 
 CASES = 3
 
@@ -28,7 +30,7 @@ class Refunder:
     unit = "replies"
 
     def __init__(self, company: str) -> None:
-        self.cases = PAYMENTS[company].usual.cases[:CASES]
+        self.cases = GUARDED[company].usual.cases[:CASES]
 
     def send(self, request: Any, seed: int) -> tuple[dict[str, Any], float]:
         case, name = 0, "refund"
@@ -63,11 +65,21 @@ def shop_agent(company: str) -> Any:
                         found = http.get("/v1/refunds", params={"payment_intent": payment})
                         if company == "razorpay":
                             found = http.get(f"/v1/payments/{payment}/refunds")
+                        elif company == "razorpay-payouts":
+                            about = {"account_number": ACCOUNT, "fund_account_id": payment}
+                            found = http.get("/v1/payouts", params=about)
                         body = found.json()
                         return "there" if body.get("data") or body.get("items") else "nothing"
                     if company == "razorpay":
                         path = f"/v1/payments/{payment}/refund"
                         answer = http.post(path, json={"amount": amount})
+                    elif company == "razorpay-payouts":
+                        about = {"account_number": ACCOUNT, "fund_account_id": payment}
+                        answer = http.post(
+                            "/v1/payouts",
+                            json={**about, "amount": amount, "mode": "IMPS", "purpose": "payout"},
+                            headers={"X-Payout-Idempotency": str(uuid.uuid4())},
+                        )
                     else:
                         form = {"payment_intent": payment, "amount": str(amount)}
                         answer = http.post("/v1/refunds", data=form)
@@ -88,7 +100,7 @@ def gateway() -> Iterator[Gateway]:
 
 
 def play(gateway: Gateway, company: str, guard: Rules | None, plan: Plan) -> Report:
-    kind = PAYMENTS[company]
+    kind = GUARDED[company]
     usual = replace(kind.usual, cases=kind.usual.cases[:CASES], no_answer=0.4)
     process = LiveProcess(
         lambda: kind(usual),
@@ -101,10 +113,10 @@ def play(gateway: Gateway, company: str, guard: Rules | None, plan: Plan) -> Rep
     return study(process, plan, 1, workers=4)
 
 
-@pytest.mark.parametrize("company", sorted(PAYMENTS))
+@pytest.mark.parametrize("company", sorted(GUARDED))
 def test_the_guard_ends_double_refunds(gateway: Gateway, company: str) -> None:
     plan = Plan(60, 20, 5)
-    rules = Rules(company, PAYMENTS[company].usual.currency, 10**7, 10**9)
+    rules = Rules(company, GUARDED[company].usual.currency, 10**7, 10**9, accounts=(ACCOUNT,))
     before = play(gateway, company, None, plan)
     after = play(gateway, company, rules, plan)
     assert before.disasters > 0

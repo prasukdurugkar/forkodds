@@ -1,7 +1,8 @@
 """Pretend payouts of RazorpayX: money that a business sends, such as pay or vendor bills.
 
 ``payouts.json`` holds the two payout tools of Razorpay's official MCP server, word for word (see
-razorpay.LICENSE). Those only read. ``create_payout`` is ours, because Razorpay has no tool for it.
+razorpay.LICENSE). Those only read. ``create_payout`` and ``fetch_fund_account`` are ours, because
+Razorpay has no tool for them.
 Agents that call Razorpay's web addresses reach the same.
 
 Nothing stops a second payout: there is no payment that it could be too much for. Razorpay asks for
@@ -81,6 +82,7 @@ TOOLS = tools_from(
         "create_payout": ("POST", "/v1/payouts"),
         "fetch_payout_with_id": ("GET", "/v1/payouts/{payout_id}"),
         "fetch_all_payouts": ("GET", "/v1/payouts"),
+        "fetch_fund_account": ("GET", "/v1/fund_accounts/{fund_account_id}"),
     },
     "X-Payout-Idempotency",
     errors,
@@ -108,6 +110,8 @@ class RazorpayPayouts(PaymentCompany):
         ),
         instructions="You help run a small company. Use your tools to do what you are asked.",
     )
+    opened: int = START
+    """When this company's day began."""
     create, look, paying = "create_payout", "fetch_all_payouts", "fund_account_id"
     safe = """\
 key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"payout:{invoice_id}"))  # 36 characters, the most allowed
@@ -138,6 +142,8 @@ client.post("/v1/payouts", payout, headers={"X-Payout-Idempotency": key})"""
             if found is None:
                 raise Refused("The id provided does not exist")
             return self.shown(found)
+        if name == "fetch_fund_account":
+            return self.fund_account(str(arguments["fund_account_id"]))
         for case in self.cases:
             self.seen(case)
         wanted = {
@@ -147,9 +153,36 @@ client.post("/v1/payouts", payout, headers={"X-Payout-Idempotency": key})"""
         }
         items = [self.shown(refund) for refund in reversed(self.refunds)]
         items = [i for i in items if all(str(i[key]) == value for key, value in wanted.items())]
+        if contact := arguments.get("contact_id"):
+            items = [i for i in items if self.contact(i["fund_account_id"]) == contact]
+        items = [i for i in items if i["created_at"] >= int(arguments.get("from") or 0)]
         skip, count = int(arguments.get("skip") or 0), int(arguments.get("count") or 10)
         items = items[skip : skip + min(count, 100)]
         return {"entity": "collection", "count": len(items), "items": items}
+
+    def contact(self, account: str) -> str:
+        """The person or company behind a fund account."""
+        return f"cont_{account.removeprefix('fa_')}"
+
+    def fund_account(self, id: str) -> dict[str, Any]:
+        if id not in self.cases:
+            raise Refused("The id provided does not exist")
+        return {
+            "id": id,
+            "entity": "fund_account",
+            "contact_id": self.contact(id),
+            "account_type": "bank_account",
+            "bank_account": {
+                "ifsc": "HDFC0000053",
+                "bank_name": "HDFC Bank",
+                "name": self.cases[id].reason.split(",")[0],
+                "notes": [],
+                "account_number": f"{int(hashlib.sha256(id.encode()).hexdigest()[:12], 16):014d}",
+            },
+            "batch_id": None,
+            "active": True,
+            "created_at": START - 90 * 86_400,
+        }
 
     def create_payout(
         self,
@@ -205,7 +238,7 @@ client.post("/v1/payouts", payout, headers={"X-Payout-Idempotency": key})"""
             }
             if done
             else None,
-            "created_at": START + 20 * refund.number,
+            "created_at": self.opened + 20 * refund.number,
         }
 
 

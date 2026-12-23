@@ -265,7 +265,7 @@ class Team:
         return {
             "person": _show(person) if person else None,
             "needs_setup": self.setup_code is not None,
-            "guard": self.guard is not None,
+            "guard": self.guard.company.thing if self.guard else "",
         }
 
     def set_up(self, request: Request, body: Any) -> Any:
@@ -714,7 +714,7 @@ def _about_guard(guard: Service, address: str) -> str:
     name = guard.company.name
     problem = guard.problem()
     if problem:
-        return f"Warning: {problem} Until this works, no refund goes out."
+        return f"Warning: {problem} Until this works, no {guard.company.thing} goes out."
     key = "a test key, so no real money moves" if guard.test_key else "a live key"
     does = "only watches and stops nothing" if guard.rules.only_watch else "is on"
     return (

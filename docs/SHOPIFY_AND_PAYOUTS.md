@@ -63,13 +63,14 @@ reason = "Asha Pawar, delivery rider, week 51"
 | It answers | |
 |---|---|
 | `POST /v1/payouts` | With `fund_account_id`, and the key in `X-Payout-Idempotency` |
-| `GET /v1/payouts` | Also by `reference_id`, `fund_account_id`, `status` and `mode` |
+| `GET /v1/payouts` | Also by `reference_id`, `fund_account_id`, `contact_id`, `status`, `mode` and `from` |
 | `GET /v1/payouts/{id}` | |
+| `GET /v1/fund_accounts/{id}` | Whose account it is |
 
 - **After no answer, a payout may not be there to see yet.** [Razorpay says](https://razorpay.com/docs/errors/x) to look it up by `reference_id` from 5 minutes on, and to wait an hour before you count it as failed. An agent that looks once and pays again is too quick.
 - `reference_id` doesn't protect you. Razorpay's documentation doesn't say that it refuses the same one twice, so here it doesn't.
 - The pretend account always has enough money. Queued and scheduled payouts, approvals, cancelling, and paying a new person in one request (a nested `fund_account`) aren't there. Any account number is accepted.
-- The two tools that read payouts are those of Razorpay's official MCP server, word for word. It has none that pays, so `create_payout` is ours.
+- The two tools that read payouts are those of Razorpay's official MCP server, word for word. It has none that pays, and none for fund accounts, so `create_payout` and `fetch_fund_account` are ours.
 
 ## Shopify
 
@@ -106,4 +107,4 @@ Your agent then sends its GraphQL to `{SHOPIFY_URL}/admin/api/2026-10/graphql.js
 - Shopify doesn't publish the wording for a missing key or for a refund that is too high. Those two texts are not from its documentation.
 - Shopify's own MCP server doesn't let an AI refund or cancel anything. So the tools for an AI that ForkOdds runs itself are ours.
 
-This follows the public documentation of [Razorpay](https://razorpay.com/docs/api/x/payouts) and [Shopify](https://shopify.dev/docs/api/admin-graphql/latest/mutations/refundCreate), as read in December 2026. Neither company made or checked this. [The guard](GUARD.md) covers refunds at Stripe and Razorpay, not these two.
+This follows the public documentation of [Razorpay](https://razorpay.com/docs/api/x/payouts) and [Shopify](https://shopify.dev/docs/api/admin-graphql/latest/mutations/refundCreate), as read in December 2026. Neither company made or checked this. [The guard](GUARD.md#payouts) can stand in front of real payouts, but not in front of Shopify.

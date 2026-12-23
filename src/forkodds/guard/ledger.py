@@ -28,6 +28,7 @@ State = Literal["waiting", "sending", "unknown", "unclear", "done", "refused", "
 MOVED: tuple[State, ...] = ("sending", "unknown", "unclear", "done")
 """Money moved, or may have."""
 OPEN: tuple[State, ...] = ("sending", "unknown")
+OURS = "(? = '' OR company = ?)"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agents (
@@ -96,6 +97,7 @@ class Ledger:
         """Without a path everything is kept in memory, for tests."""
         self._lock = threading.RLock()
         self._now = now
+        self._ours, self.thing = ("", ""), "refund"
         self._db = sqlite3.connect(path or ":memory:", check_same_thread=False, timeout=30)
         self._db.row_factory = sqlite3.Row
         if path:
@@ -103,6 +105,11 @@ class Ledger:
             # A refund must not be forgotten when the power fails.
             self._db.execute("PRAGMA synchronous = FULL")
         self._db.executescript(SCHEMA)
+
+    def serve(self, company: str, thing: str) -> None:
+        """Only look at what was asked of this company. The folder may have been used for another
+        one before."""
+        self._ours, self.thing = (company, company), thing
 
     def close(self) -> None:
         self._db.close()
@@ -157,10 +164,12 @@ class Ledger:
         """How many refunds, and how much in all. Those a person agreed to count too."""
         row = self._rows(
             "SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM refunds "
-            f"WHERE state IN ({_marks(MOVED)}) AND currency = ? AND COALESCE(sent, changed) > ?",
+            f"WHERE state IN ({_marks(MOVED)}) AND currency = ? AND COALESCE(sent, changed) > ? "
+            f"AND {OURS}",
             *MOVED,
             currency,
             since,
+            *self._ours,
         )[0]
         return row[0], row[1]
 
@@ -207,7 +216,7 @@ class Ledger:
             ).lastrowid  # fmt: skip
             assert id
             did = "was sent" if state == "sending" else "waits for a person"
-            self.note(id, agent, f"asked for a refund, which {did}")
+            self.note(id, agent, f"asked for a {self.thing}, which {did}")
         entry = self.entry(id)
         assert entry
         return entry
@@ -247,7 +256,7 @@ class Ledger:
     def repeated(self, entry: Entry, agent: str) -> None:
         with self.change() as db:
             db.execute("UPDATE refunds SET repeats = repeats + 1 WHERE id = ?", (entry.id,))
-            self.note(entry.id, agent, "asked for the same refund again, which was not sent")
+            self.note(entry.id, agent, f"asked for the same {self.thing} again, which was not sent")
 
     def was_checked(self, entry: Entry) -> None:
         with self.change() as db:
@@ -256,10 +265,11 @@ class Ledger:
     def open(self, before: float) -> list[Entry]:
         """Refunds whose outcome isn't known, and that nobody has looked at since ``before``."""
         rows = self._rows(
-            f"SELECT * FROM refunds WHERE state IN ({_marks(OPEN)}) AND watched = 0 "
+            f"SELECT * FROM refunds WHERE state IN ({_marks(OPEN)}) AND watched = 0 AND {OURS} "
             "AND MAX(changed, COALESCE(checked, 0)) < ? "
             "ORDER BY MAX(changed, COALESCE(checked, 0)) LIMIT 50",
             *OPEN,
+            *self._ours,
             before,
         )
         return [_entry(row) for row in rows]
@@ -267,8 +277,9 @@ class Ledger:
     def unclear(self, before: float, since: float) -> list[Entry]:
         """Refunds left to a person that nobody looked up since ``before``."""
         rows = self._rows(
-            "SELECT * FROM refunds WHERE state = 'unclear' AND asked > ? "
+            f"SELECT * FROM refunds WHERE state = 'unclear' AND {OURS} AND asked > ? "
             "AND MAX(changed, COALESCE(checked, 0)) < ? ORDER BY checked LIMIT 20",
+            *self._ours,
             since,
             before,
         )
@@ -276,12 +287,18 @@ class Ledger:
 
     def for_people(self) -> list[Entry]:
         rows = self._rows(
-            "SELECT * FROM refunds WHERE state IN ('waiting', 'unclear') ORDER BY changed LIMIT 200"
+            f"SELECT * FROM refunds WHERE state IN ('waiting', 'unclear') AND {OURS} "
+            "ORDER BY changed LIMIT 200",
+            *self._ours,
         )
         return [_entry(row) for row in rows]
 
     def latest(self, limit: int = 100) -> list[Entry]:
-        rows = self._rows("SELECT * FROM refunds ORDER BY changed DESC, id DESC LIMIT ?", limit)
+        rows = self._rows(
+            f"SELECT * FROM refunds WHERE {OURS} ORDER BY changed DESC, id DESC LIMIT ?",
+            *self._ours,
+            limit,
+        )
         return [_entry(row) for row in rows]
 
     def totals(self, since: float) -> dict[str, dict[str, int]]:
@@ -291,10 +308,11 @@ class Ledger:
             f"SUM(CASE WHEN state IN ({_marks(MOVED)}) THEN 1 ELSE 0 END), "
             "SUM(CASE WHEN repeats > 0 THEN 1 ELSE 0 END), "
             "SUM(CASE WHEN repeats > 0 THEN amount ELSE 0 END) "
-            "FROM refunds WHERE changed > ? GROUP BY currency",
+            f"FROM refunds WHERE changed > ? AND {OURS} GROUP BY currency",
             *MOVED,
             *MOVED,
             since,
+            *self._ours,
         )
         names = ("sent_amount", "sent", "repeated", "repeated_amount")
         return {row[0]: dict(zip(names, tuple(row)[1:], strict=True)) for row in rows}
@@ -308,12 +326,12 @@ class Ledger:
         """Every new refund waits for a person, until somebody lets them go again."""
         with self.change() as db:
             if db.execute("INSERT OR IGNORE INTO guard_switch VALUES (1)").rowcount:
-                self.note(None, who, "stopped all refunds")
+                self.note(None, who, f"stopped all {self.thing}s")
 
     def go(self, who: str) -> None:
         with self.change() as db:
             if db.execute("DELETE FROM guard_switch").rowcount:
-                self.note(None, who, "let refunds go out again")
+                self.note(None, who, f"let {self.thing}s go out again")
 
     # Agents. Each has its own key, which only works here.
 

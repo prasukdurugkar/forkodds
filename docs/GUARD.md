@@ -1,6 +1,6 @@
 # The guard
 
-The guard stands between your agent and Stripe or Razorpay. Your agent asks for refunds as before. The guard keeps the same refund from going out twice, and asks a person when something looks unusual.
+The guard stands between your agent and Stripe or Razorpay. Your agent asks for refunds, or for [payouts through RazorpayX](#payouts), as before. The guard keeps the same one from going out twice, and asks a person when something looks unusual.
 
 See it in a minute, with a pretend company. No key, no money:
 
@@ -9,7 +9,7 @@ pip install forkodds
 forkodds guard --demo
 ```
 
-Open the link it prints. You play a careless agent: refund a customer, let the answer get lost, and ask again. Without the guard, the customer is paid twice. With it, once. `--demo stripe` does the same with a pretend Stripe.
+Open the link it prints. You play a careless agent: refund a customer, let the answer get lost, and ask again. Without the guard, the customer is paid twice. With it, once. `--demo stripe` does the same with a pretend Stripe, and `--demo razorpay-payouts` with payouts.
 
 ## Who needs it
 
@@ -95,6 +95,54 @@ stripe.Refund.create(payment_intent=payment, amount=2400, metadata={"claim": "ti
 
 The same claim is a repeat. Another claim is another refund, and by default a person has to agree to it. If the first refund had no claim and the second has one, a person has to tell them apart. Take the number from your own system, and not from the AI: an AI that makes one up could make up another for the second try.
 
+## Payouts
+
+A payout is worse to send twice than a refund: nothing at Razorpay caps it, and only the person who got it can send it back. Razorpay asks for a key with each payout, but an agent that makes a new key for each try pays each time.
+
+```toml
+[guard]
+company = "razorpay-payouts"
+accounts = ["4564563921750482"]   # your RazorpayX accounts that agents may pay from
+ask_above = 20000                 # a person has to agree to a bigger payout
+a_day = 200000                    # and to every payout after this much in 24 hours
+```
+
+```python
+client = httpx.Client(base_url="https://guard.example.com", auth=("agent", "fg_..."))
+client.post("/v1/payouts", json={
+    "account_number": account, "fund_account_id": person, "amount": 1850000, "currency": "INR",
+    "mode": "IMPS", "purpose": "payout", "reference_id": "INV-2291",
+}, headers={"X-Payout-Idempotency": "INV-2291"})
+```
+
+The settings above work here too, and these are different:
+
+| Setting | Meaning | If you leave it out |
+|---|---|---|
+| `accounts` | The accounts that money may come from. Any other is refused | You have to set it |
+| `again_after_days` | After this many days, the same person can be paid again without a question. Keep it shorter than the time between two pay days | 3 |
+| `once` | A person has to agree to a second payout to the same person within those days | `true` |
+| `payouts_a_day` | After this many payouts in 24 hours, a person has to agree to each | 200 |
+
+**Send the number of the invoice or pay slip as `reference_id`.** This is what the guard makes of it:
+
+| Your agent asks for | The guard |
+|---|---|
+| The same reference and amount again, even months later | Gives the first answer again |
+| The same reference and another amount | Asks a person |
+| The same person and amount within the days above, without a reference | Gives the first answer again |
+| The same person within those days, with another reference | Asks a person. With `once = false` it pays |
+| Next week's pay | Pays |
+
+- **A person counts, not a bank account.** Somebody with a bank account and a UPI address isn't paid once on each, if both belong to the same contact at Razorpay.
+- **The guard only pays people who are saved already.** A payout with new bank details in it, a nested `fund_account`, is refused, so that nobody can talk your agent into paying a stranger that way. Creating contacts and fund accounts doesn't go through the guard.
+- Take the reference from your own system. If the AI makes up a new one for each try, only `once` stops the second payout.
+- A payout that failed or came back can be sent again.
+- Cancelling and approving go straight to Razorpay, not through the guard.
+- If you need a guard for refunds too, start a second one with its own settings file, `--data` folder and `--port`.
+
+It was tested with a pretend RazorpayX that follows the [public documentation](SHOPIFY_AND_PAYOUTS.md), and not yet with a real account.
+
 ## What your agent gets back
 
 Answers look like the company's own, so its library works as before. A header says what the guard did:
@@ -175,7 +223,7 @@ Use one guard for all agents. Two guards with separate data don't know of each o
 ## What it doesn't do
 
 - It doesn't decide whether a refund is **right**. If an agent refunds the wrong customer a small amount, the guard can't know. [Test your agent](PAYMENTS.md) for that.
-- It handles refunds. Payouts, subscriptions and new payments are refused.
+- It handles refunds and payouts, one kind for each guard. Subscriptions and new payments are refused.
 - Amounts in currencies without cents, such as yen, aren't supported yet.
 - Refunds that people make directly at Stripe or Razorpay don't pass through it. It does see them before it sends another one, also when a person agrees to one that was waiting.
 - It never receives card numbers. Your assessor decides what applies to it under PCI rules.

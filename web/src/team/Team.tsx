@@ -9,8 +9,8 @@ import { ResultPage } from "./ResultPage.tsx";
 interface Session {
   person: Person | null;
   needs_setup: boolean;
-  /** This server also guards refunds. */
-  guard: boolean;
+  /** What this server also guards: refunds, payouts, or nothing. */
+  guard: "" | "refund" | "payout";
 }
 
 function useRoute(): string[] {
@@ -61,7 +61,7 @@ export function Team() {
 
   const person = session.person;
   const pages: [string, string, ReactNode][] = [];
-  if (session.guard) pages.push(["refunds", "Refunds", <Refunds person={person} />]);
+  if (session.guard) pages.push(["refunds", session.guard === "payout" ? "Payouts" : "Refunds", <Refunds person={person} />]);
   pages.push(["projects", "Projects", <Projects />]);
   if (session.guard && person.role === "admin") pages.push(["agents", "Agents", <Agents />]);
   if (person.role !== "viewer") pages.push(["tokens", "Tokens", <Tokens person={person} />]);

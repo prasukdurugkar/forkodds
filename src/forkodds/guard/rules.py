@@ -11,6 +11,7 @@ from forkodds.settings import Section, read_toml
 from forkodds.words import SIGNS
 from forkodds.world import WorldError
 
+NAMES = {"stripe": "Stripe", "razorpay": "Razorpay", "razorpay-payouts": "RazorpayX payouts"}
 LOCAL = ("127.0.0.1", "localhost", "::1")
 
 
@@ -29,6 +30,9 @@ class Rules:
     """A person has to agree to refunds of payments older than this. 0 means any age is fine."""
     once: bool = True
     """A person has to agree to a second refund of the same payment."""
+    again_after_days: float = 3
+    """Only for payouts. After this many days, the same person can be paid again like the first
+    time. Until then, the same amount without another reference is a repeat."""
     only_watch: bool = False
     """Pass everything on as it is, and only note what would have been stopped."""
     address: str = ""
@@ -64,8 +68,8 @@ def read_rules(file: Path) -> Rules:
 
 
 def rules_from(s: Section) -> Rules:
-    company = s.choice("company", {"stripe": "Stripe", "razorpay": "Razorpay"})
-    currency = s.text("currency", "INR" if company == "razorpay" else "USD").upper()
+    company = s.choice("company", NAMES)
+    currency = s.text("currency", "USD" if company == "stripe" else "INR").upper()
     if currency not in SIGNS:
         known = ", ".join(SIGNS)
         raise s.wrong("currency", f"must be one of: {known}. Others aren't supported yet")
@@ -74,20 +78,30 @@ def rules_from(s: Section) -> Rules:
         parts = urlsplit(address)
         if parts.scheme != "https" and parts.hostname not in LOCAL:
             raise s.wrong("address", "must start with https://, because your key goes there")
+    accounts = tuple(s.words("accounts", []))
+    kind = COMPANIES[company]
+    if kind.renews:
+        if not accounts:
+            raise s.wrong("accounts", "must list the account numbers that payouts may come from")
+        if "ask_after_days" in s:
+            raise s.wrong("ask_after_days", "is about old payments, so it can't be used here")
+    elif "again_after_days" in s:
+        raise s.wrong("again_after_days", "is only for payouts")
     rules = Rules(
         company=company,
         currency=currency,
         ask_above=round(s.number("ask_above", low=0) * 100),
         a_day=round(s.number("a_day", low=0) * 100),
-        refunds_a_day=int(s.number("refunds_a_day", 200, 0)),
+        refunds_a_day=int(s.number(f"{kind.thing}s_a_day", 200, 0)),
         ask_after_days=s.number("ask_after_days", 0),
         once=_yes(s, "once", True),
+        again_after_days=s.number("again_after_days", 3, 0, 25),
         only_watch=_yes(s, "only_watch", False),
         address=address,
         tell=s.text("tell", ""),
         page=s.text("page", "").rstrip("/"),
         answer_within=s.number("answer_within", 25, 1, 300),
-        accounts=tuple(s.words("accounts", [])),
+        accounts=accounts,
     )
     s.done()
     return rules
@@ -113,7 +127,7 @@ def read_keys(company: Company, environment: Mapping[str, str] = os.environ) -> 
 EXAMPLE = """Add this, with your own numbers:
 
 [guard]
-company = "stripe"      # or "razorpay"
+company = "stripe"      # or "razorpay", or "razorpay-payouts"
 currency = "USD"
 ask_above = 100         # a person has to agree to a bigger refund
 a_day = 2000            # and to every refund after this much in 24 hours

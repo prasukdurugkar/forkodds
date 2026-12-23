@@ -39,9 +39,10 @@ class Shop:
         no_answer: float = 0,
         no_look: float = 0,
         crash: float = 0,
+        kind: type[PaymentCompany] | None = None,
         **rules: Any,
     ) -> None:
-        kind = PAYMENTS[company]
+        kind = kind or PAYMENTS[company]
         self.world: PaymentCompany = kind(replace(kind.usual, no_answer=no_answer))
         self.no_look, self.crash = no_look, crash
         self.tools = self.world.tools()
@@ -537,7 +538,7 @@ def test_a_charge_and_its_payment_intent_are_the_same_payment() -> None:
 def test_lookups_go_through(shop: Shop) -> None:
     shop.refund()
     payment = next(iter(shop.world.cases))
-    call = shop.guard.company.refunds_of(payment)
+    call = shop.guard.company.refunds_of(payment, 0)
     found = shop.guard.handle("bot", "GET", call.path, call.query)
     assert len(shop.guard.company.items(found.body)) == 1
 

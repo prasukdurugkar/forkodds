@@ -166,7 +166,7 @@ def test_a_dashboard_without_a_guard_has_no_door(tmp_path: Path) -> None:
     visitor = TestClient(Team(store).app(), base_url="http://localhost")
     assert visitor.get("/v1/refunds").status_code == 404
     assert visitor.get("/api/refunds").status_code == 404
-    assert visitor.get("/api/session").json()["guard"] is False
+    assert visitor.get("/api/session").json()["guard"] == ""
     store.close()
 
 

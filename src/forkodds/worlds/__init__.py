@@ -17,7 +17,10 @@ COMPANIES: dict[str, type[PaymentCompany]] = PAYMENTS | {
     "razorpay-payouts": RazorpayPayouts,
     "shopify": Shopify,
 }
-"""With those that send money in another way. The guard and the page don't know these."""
+"""With those that send money in another way. The page doesn't know these."""
+
+GUARDED: dict[str, type[PaymentCompany]] = PAYMENTS | {"razorpay-payouts": RazorpayPayouts}
+"""Those that the guard can stand in front of."""
 
 READY_MADE: dict[str, type[World]] = {
     "refunds": RefundDesk,

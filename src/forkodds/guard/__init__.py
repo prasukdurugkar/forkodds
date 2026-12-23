@@ -1,4 +1,5 @@
 """Stands between an agent and the payment company, and makes sure that no refund goes out twice.
+The same goes for payouts. The code calls both a refund.
 
 The agent uses the guard's address instead of the company's, and never has the real key. For every
 refund the guard
@@ -29,7 +30,7 @@ from forkodds.guard.companies import (
     Company,
     Payment,
 )
-from forkodds.guard.ledger import MOVED, Entry, Ledger
+from forkodds.guard.ledger import MOVED, OPEN, Entry, Ledger
 from forkodds.guard.rules import Rules, show
 
 Send = Callable[[Call], Answer | None]
@@ -44,6 +45,9 @@ LOOK_EVERY, LOOK_FOR = 300, 15 * DAY
 """The same for refunds that were left to a person. They may still show up at the company."""
 PATIENCE = 40
 """In seconds. How long the guard takes for one refund when no agent waits for the answer."""
+RENEWED = 30 * DAY
+"""How far back the guard reads the company's list, if the same person is paid again and again. It
+is longer than everything that the guard still has to find on it."""
 MARK = "ForkOdds-Guard"
 """The header that says what the guard did."""
 
@@ -64,6 +68,7 @@ class Guard:
         self.rules = rules
         self.ledger = ledger
         self.company: Company = rules.make_company()
+        ledger.serve(rules.company, self.company.thing)
         self._send = send
         self._tell = tell
         self._now = now
@@ -97,15 +102,17 @@ class Guard:
             except BadRequest as problem:
                 return self._say(str(problem), "bad_request", 400)
         return self._say(
-            f"The guard only lets refunds and their lookups through, so {method} {path[:100]} was "
-            f"not sent to {self.company.name}.",
+            f"The guard only lets {self.company.thing}s and their lookups through, so {method} "
+            f"{path[:100]} was not sent to {self.company.name}.",
             "not_allowed",
             403,
         )
 
     def _asked(self, path: str, query: str, body: bytes, headers: Mapping[str, str]) -> Asked:
         if query:
-            raise BadRequest("Send the parts of a refund in the body, not in the address.")
+            raise BadRequest(
+                f"Send the parts of a {self.company.thing} in the body, not in the address."
+            )
         asked = self.company.asked(path, body, headers.get("content-type", ""), headers)
         self._check_account(asked.account)
         return asked
@@ -113,13 +120,18 @@ class Guard:
     def _check_account(self, account: str) -> None:
         # With its own account named, the company sees the same payment, but the guard another one.
         if account and account not in self.rules.accounts:
+            if self.company.renews:
+                raise BadRequest(
+                    f"This guard doesn't pay from the account {account[:100]}. If it should, add "
+                    "it to accounts under [guard] in the settings file."
+                )
             raise BadRequest(
                 f"This guard doesn't act for the account {account}. If it should, and it isn't "
                 "your own, add it to accounts under [guard] in the settings file."
             )
 
     def _read(self, path: str, query: str, headers: Mapping[str, str]) -> Answer:
-        account = self.company.account(headers)
+        account = self.company.account(headers, query)
         self._check_account(account)
         passed = {h: headers[h.lower()] for h in self.company.passed_on if h.lower() in headers}
         call = Call("GET", path, query, headers=passed)
@@ -145,10 +157,11 @@ class Guard:
                 return self._about(earlier, "repeat")
             if listed is None:
                 return self._unreachable()
-            payment = replace(payment, refunds=tuple(r for r in listed if self.company.moved(r)))
+            payment = self._with(payment, listed, asked)
             amount = payment.left if asked.amount is None else asked.amount
             if amount < self.company.smallest:
-                left = "Nothing is left to refund." if not payment.left else "The amount is small."
+                gone = not self.company.renews and not payment.left
+                left = "Nothing is left to refund." if gone else "The amount is too small."
                 return self._say(f"{left} Nothing was sent.", "nothing_left", 400)
             taken = {self.company.stamp_of(refund) for refund in listed}
             entry = self._enter(agent, asked, payment, amount, taken)
@@ -182,7 +195,7 @@ class Guard:
                 "waiting" if why else "sending",
                 " ".join(why),
                 agent,
-                listed=_numbers(payment.refunds),
+                listed=payment.known,
                 taken=taken,
             )
 
@@ -190,36 +203,50 @@ class Guard:
         self, asked: Asked, payment: Payment, amount: int, entries: Sequence[Entry]
     ) -> list[str]:
         """The reasons why a person has to agree. None at all means that it can go out."""
-        rules, reasons = self.rules, []
+        rules, reasons, company = self.rules, [], self.company
         if self.ledger.stopped():
-            reasons.append("Somebody has stopped all refunds for now.")
+            reasons.append(f"Somebody has stopped all {company.thing}s for now.")
         currency = payment.currency
         if currency != rules.currency:
             reasons.append(f"It is in {currency}, and your rules are in {rules.currency}.")
         elif amount > rules.ask_above:
             reasons.append(f"It is more than {rules.show(rules.ask_above)}.")
         before = max(payment.back, sum(e.amount for e in entries if e.state == "done"))
-        if rules.once and before:
+        if company.renews and (same := self._for_claim(asked, payment, entries)):
+            reasons.append(f"{show(same, currency)} was already paid for {asked.claim}.")
+        elif rules.once and before and company.renews:
+            days = f"{rules.again_after_days:g} day{'s' * (rules.again_after_days != 1)}"
+            reasons.append(f"This person already got {show(before, currency)} in the last {days}.")
+        elif rules.once and before:
             reasons.append(f"{show(before, currency)} of this payment was already refunded.")
         elif rules.once and any(e.state in ("waiting", "unclear") for e in entries):
-            reasons.append("Another refund of this payment is waiting for a person.")
+            to = "to" if company.renews else "of"
+            reasons.append(f"Another {company.thing} {to} {company.whom} is waiting for a person.")
         elif self._maybe_the_same(asked, payment, amount, entries):
             reasons.append(
-                "A refund of the same amount was already sent for this payment, and nothing shows "
-                "that this is a different one."
+                f"A {company.thing} of the same amount was already sent for {company.whom}, and "
+                "nothing shows that this is a different one."
             )
-        if len(payment.refunds) >= MOST_LISTED:
-            reasons.append("The payment has too many refunds to check them all.")
+        if payment.crowded:
+            reasons.append(f"There are too many {company.thing}s for {company.whom} to check all.")
         age = (self._now() - payment.made) / DAY
         if rules.ask_after_days and age > rules.ask_after_days:
             reasons.append(f"The payment is {age:,.0f} days old.")
         count, total = self.ledger.moved_since(self._now() - DAY, rules.currency)
         if count >= rules.refunds_a_day:
-            reasons.append(f"{count:,} refunds went out in the last 24 hours.")
+            reasons.append(f"{count:,} {company.thing}s went out in the last 24 hours.")
         elif currency == rules.currency and total + amount > rules.a_day:
             limit = rules.show(rules.a_day)
             reasons.append(f"With it, more than {limit} would go out in 24 hours.")
         return reasons
+
+    def _for_claim(self, asked: Asked, payment: Payment, entries: Sequence[Entry]) -> int:
+        """How much went out for the same claim, such as an invoice, whatever the amount."""
+        if not asked.claim:
+            return 0
+        ours = sum(e.amount for e in entries if e.state in MOVED and e.claim == asked.claim)
+        theirs = (r for r in payment.refunds if self.company.claim_of(r) == asked.claim)
+        return max(ours, sum(int(r.get("amount") or 0) for r in theirs))
 
     def _maybe_the_same(
         self, asked: Asked, payment: Payment, amount: int, entries: Sequence[Entry]
@@ -278,7 +305,8 @@ class Guard:
             if self._now() - entry.sent > self.company.remembers:
                 return self._give_up(
                     entry,
-                    f"{self.company.name} never answered, and its list doesn't show this refund. "
+                    f"{self.company.name} never answered, and its list doesn't show this "
+                    f"{self.company.thing}. "
                     "Look it up there before you decide.",
                 )
             if attempt and not self._left():
@@ -289,7 +317,7 @@ class Guard:
                 return self._give_up(
                     entry,
                     f"{self.company.name} itself waits for a person to agree. Decide it there, "
-                    f"under {place}. If you do, it sends the refund by itself.",
+                    f"under {place}. If you do, it sends the {self.company.thing} by itself.",
                     place,
                 )
             if outcome == "done" or (outcome == "refused" and sure):
@@ -331,9 +359,9 @@ class Guard:
     def _end(self, entry: Entry, outcome: Outcome, answer: Answer) -> Entry:
         kept = {"status": answer.status, "body": answer.body}
         if outcome == "done":
-            did = f"saw that {self.company.name} has the refund"
+            did = f"saw that {self.company.name} has the {self.company.thing}"
             return self.ledger.move(entry, "done", did, answer=kept) or self._again(entry)
-        did = f"saw that {self.company.name} turned the refund down"
+        did = f"saw that {self.company.name} turned the {self.company.thing} down"
         return self.ledger.move(entry, "refused", did, answer=kept) or self._again(entry)
 
     def _give_up(self, entry: Entry, why: str, place: str = "") -> Entry:
@@ -371,7 +399,10 @@ class Guard:
                 self.ledger.of_payment(entry.company, entry.account, entry.payment)
             )
             if any(other.open for other in others):
-                raise CannotDecide("Another refund of this payment isn't settled yet. Try later.")
+                raise CannotDecide(
+                    f"Another {self.company.thing} for {self.company.whom} isn't settled yet. Try "
+                    "later."
+                )
             listed = self._listed(entry)
             entry = self._corrected([entry], listed)[0]
             if entry.state == "done":
@@ -380,18 +411,23 @@ class Guard:
             new = [r for r in went_out if str(r.get("id")) not in entry.listed]
             if new:
                 back = show(sum(int(str(r.get("amount") or 0)) for r in new), entry.currency)
-                why = f"{back} went back for this payment after this was asked. Is it still right?"
-                did = "saw another refund of this payment, and asks again"
+                verb = "was paid to" if self.company.renews else "went back for"
+                why = f"{back} {verb} {self.company.whom} after this was asked. Is it still right?"
+                did = f"saw another {self.company.thing} for {self.company.whom}, and asks again"
                 self.ledger.move(entry, "waiting", did, why=why, listed=_numbers(went_out))
                 raise CannotDecide(f"Nothing was sent. {why} If so, agree once more.")
-            moved = self.ledger.move(entry, "sending", "agreed to the refund", who, decided=who)
+            moved = self.ledger.move(
+                entry, "sending", f"agreed to the {self.company.thing}", who, decided=who
+            )
             if moved is None:
                 raise CannotDecide(DECIDED)
             return self._find_out(moved, first=True)
 
     def say_no(self, id: int, who: str) -> Entry:
         entry = self._held(id, "waiting")
-        moved = self.ledger.move(entry, "denied", "said no to the refund", who, decided=who)
+        moved = self.ledger.move(
+            entry, "denied", f"said no to the {self.company.thing}", who, decided=who
+        )
         if moved is None:
             raise CannotDecide(DECIDED)
         return moved
@@ -404,8 +440,11 @@ class Guard:
                 # It may have come through since they looked. Then a second one must not go out.
                 entry = self._corrected([entry], self._listed(entry))[0]
                 if entry.state == "done":
-                    raise CannotDecide(f"{self.company.name} shows this refund by now. It is done.")
-            did = f"looked it up: {'the refund went through' if went_through else 'no refund'}"
+                    raise CannotDecide(
+                        f"{self.company.name} shows this {self.company.thing} by now. It is done."
+                    )
+            thing = self.company.thing
+            did = f"looked it up: {f'the {thing} went through' if went_through else f'no {thing}'}"
             state: Literal["done", "refused"] = "done" if went_through else "refused"
             moved = self.ledger.move(entry, state, did, who, decided=who)
             if moved is None:
@@ -417,7 +456,7 @@ class Guard:
         """While a person decides about a payment, nobody else works on it."""
         with self._within(PATIENCE), self._only(f"{entry.account} {entry.payment}") as free:
             if not free:
-                raise CannotDecide("This payment is being worked on. Try again in a moment.")
+                raise CannotDecide("This one is being worked on. Try again in a moment.")
             yield
 
     def _listed(self, entry: Entry) -> list[Mapping[str, object]]:
@@ -431,15 +470,15 @@ class Guard:
 
     def _held(self, id: int, *states: str) -> Entry:
         entry = self.ledger.entry(id)
-        if entry is None:
-            raise CannotDecide("There is no such refund.")
+        if entry is None or entry.company != self.rules.company:
+            raise CannotDecide(f"There is no such {self.company.thing}.")
         if entry.state not in states:
-            raise CannotDecide("This refund isn't waiting for a person any more.")
+            raise CannotDecide(f"This {self.company.thing} isn't waiting for a person any more.")
         return entry
 
     def _call_for_help(self, entry: Entry) -> None:
         amount = show(entry.amount, entry.currency)
-        ask = "Can this refund go out?" if entry.state == "waiting" else "Did this refund go out?"
+        ask = f"{'Can' if entry.state == 'waiting' else 'Did'} this {self.company.thing} go out?"
         self._tell(f"{ask} {amount} for {entry.payment}, asked by {entry.agent}. {entry.why}")
 
     # Watching without stopping anything.
@@ -447,8 +486,7 @@ class Guard:
     def _watch(self, agent: str, raw: Call, headers: Mapping[str, str]) -> Answer:
         """Pass the request on as it is, and note what the guard would have done."""
         own = (
-            "Idempotency-Key",
-            "X-Refund-Idempotency",
+            self.company.key_header,
             self.company.account_header,
             *self.company.passed_on,
         )
@@ -457,17 +495,17 @@ class Guard:
         try:
             asked = self._asked(raw.path, raw.query, raw.body, headers)
         except BadRequest as problem:
-            self.ledger.note(None, agent, f"asked for a refund that the guard refuses: {problem}")
+            thing = self.company.thing
+            self.ledger.note(None, agent, f"asked for a {thing} that the guard refuses: {problem}")
             return self._ask(raw) or self._lost()
         payment = self._find(asked)
         if isinstance(payment, Answer):
             return self._ask(raw) or self._lost()
         entries = self._entries(asked, payment)
-        listed = self._refunds_of(asked, payment) or ()
-        payment = replace(payment, refunds=tuple(r for r in listed if self.company.moved(r)))
+        payment = self._with(payment, self._refunds_of(asked, payment) or (), asked)
         amount = payment.left if asked.amount is None else asked.amount
         if _repeated(entries, asked, payment, certain=False):
-            why = "The same refund was sent before."
+            why = f"The same {self.company.thing} was sent before."
         else:
             why = " ".join(self._why_ask(asked, payment, amount, entries))
         entry = self.ledger.add(
@@ -516,7 +554,8 @@ class Guard:
         self, asked: Asked, payment: Payment | None = None
     ) -> list[Mapping[str, object]] | None:
         """All refunds of a payment that the company knows, or None if it doesn't answer."""
-        call = self.company.refunds_of(payment.id if payment else asked.payment)
+        since = self._now() - RENEWED
+        call = self.company.refunds_of(payment.id if payment else asked.payment, since)
         answer = self._ask(self.company.on_account(call, asked.account))
         if answer is None or answer.status >= 300:
             return None
@@ -532,18 +571,23 @@ class Guard:
         if entry.state in ("done", "refused") and entry.answer:
             return Answer(entry.answer["status"], entry.answer["body"], {MARK: did})
         if entry.state == "done":
-            return self._say("This refund was already made. Nothing was sent.", "already_done", 409)
+            return self._say(
+                f"This {self.company.thing} was already made. Nothing was sent.",
+                "already_done",
+                409,
+            )
         if entry.state == "waiting":
             return self._say(
-                f"A person has to agree to this refund first. {entry.why} Nothing was sent yet. "
-                "Don't try another way. Say that somebody is looking at it, and that it is "
-                f"number {entry.id}.",
+                f"A person has to agree to this {self.company.thing} first. {entry.why} Nothing "
+                "was sent yet. Don't try another way. Say that somebody is looking at it, and that "
+                f"it is number {entry.id}.",
                 "waiting_for_a_person",
                 403,
             )
         if entry.state == "denied":
             return self._say(
-                "A person said no to this refund. Nothing was sent. Don't try another way.",
+                f"A person said no to this {self.company.thing}. Nothing was sent. Don't try "
+                "another way.",
                 "denied",
                 403,
             )
@@ -551,9 +595,9 @@ class Guard:
 
     def _still_finding_out(self) -> Answer:
         return self._say(
-            f"{self.company.name} hasn't given a clear answer about this payment yet. The guard is "
-            "finding out what happened. Don't try another way. Asking again later is safe: it "
-            "can't pay twice.",
+            f"{self.company.name} hasn't given a clear answer about {self.company.whom} yet. The "
+            "guard is finding out what happened. Don't try another way. Asking again later is "
+            "safe: it can't pay twice.",
             "finding_out",
             503,
         )
@@ -569,8 +613,8 @@ class Guard:
     def _lost(self) -> Answer:
         """For watching, where nobody finds out for the agent what happened."""
         answer = self._say(
-            f"{self.company.name} gave no answer. The refund may have gone out. Look it up before "
-            "you ask again.",
+            f"{self.company.name} gave no answer. The {self.company.thing} may have gone out. Look "
+            "it up before you ask again.",
             "no_answer",
             504,
         )
@@ -585,7 +629,33 @@ class Guard:
     # Helpers.
 
     def _entries(self, asked: Asked, payment: Payment) -> list[Entry]:
-        return self.ledger.of_payment(self.rules.company, asked.account, payment.id)
+        found = self.ledger.of_payment(self.rules.company, asked.account, payment.id)
+        held = (*OPEN, "waiting", "unclear")
+        return [
+            e for e in found if e.state in held or self._counts(e.sent or e.asked, e.claim, asked)
+        ]
+
+    def _counts(self, at: float, claim: str, asked: Asked) -> bool:
+        """Whether this could be a repeat of one from then. Next week's pay is no repeat of this
+        week's, but a second payout for the same invoice always looks wrong."""
+        if not self.company.renews or (claim and claim == asked.claim):
+            return True
+        return at > self._now() - self.rules.again_after_days * DAY
+
+    def _with(
+        self, payment: Payment, listed: Sequence[Mapping[str, object]], asked: Asked
+    ) -> Payment:
+        """The payment, with what the company's list says about it."""
+        moved = [refund for refund in listed if self.company.moved(refund)]
+        close = (
+            refund
+            for refund in moved
+            if self._counts(
+                float(str(refund.get("created_at") or 0)), self.company.claim_of(refund), asked
+            )
+        )
+        crowded = len(listed) >= MOST_LISTED
+        return replace(payment, refunds=tuple(close), known=tuple(_numbers(moved)), crowded=crowded)
 
     def _again(self, entry: Entry) -> Entry:
         return self.ledger.entry(entry.id) or entry

@@ -98,6 +98,22 @@
           "account_number"
         ]
       }
+    },
+    {
+      "name": "fetch_fund_account",
+      "description": "Fetch a fund account, which is where somebody gets their money, and the contact that it belongs to.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "fund_account_id": {
+            "type": "string",
+            "description": "Such as fa_00000000000001."
+          }
+        },
+        "required": [
+          "fund_account_id"
+        ]
+      }
     }
   ]
 }
