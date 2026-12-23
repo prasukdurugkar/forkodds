@@ -6,7 +6,6 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import stats
 
 FloatArray = NDArray[np.float64]
 
@@ -22,6 +21,8 @@ class Interval:
 
 def proportion_interval(hits: int, runs: int, confidence: float = 0.95) -> Interval:
     """Clopper-Pearson interval, which stays valid when hits are few or zero."""
+    from scipy import stats  # Slow to load.
+
     if not 0 <= hits <= runs or runs == 0:
         raise ValueError(f"invalid count: {hits} of {runs}")
     tail = (1 - confidence) / 2
@@ -32,6 +33,8 @@ def proportion_interval(hits: int, runs: int, confidence: float = 0.95) -> Inter
 
 def mean_interval(values: Sequence[float], confidence: float = 0.95) -> Interval:
     """Student-t interval for the mean of independent repeats of a whole estimate."""
+    from scipy import stats  # Slow to load.
+
     if len(values) < 2:
         raise ValueError("at least two independent repeats are needed for an interval")
     mean = float(np.mean(values))
@@ -48,6 +51,8 @@ def skewed_interval(values: Sequence[float], confidence: float = 0.95) -> Interv
     interval on a log scale. The upper end is the highest of three: the ordinary interval, the
     one on a log scale, and Hall's correction for skewness.
     """
+    from scipy import stats  # Slow to load.
+
     count = len(values)
     plain = mean_interval(values, confidence)
     mean, spread = float(np.mean(values)), float(np.std(values, ddof=1))

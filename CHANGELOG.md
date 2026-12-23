@@ -12,6 +12,7 @@
 - Agents made with LangChain or LiteLLM can't go past ForkOdds by another address setting. Tracing to LangSmith and OpenAI is off during a test.
 - The page warns when LangChain is set to send failed refunds again by itself.
 - Tests are faster: ForkOdds chooses how many runs go on at the same time, up to 16 instead of 4. A test with a real AI that took 23 minutes now takes 10. When the AI's provider says that it's too much, it slows down by itself, and waits as long as asked.
+- Every command starts in about a second. Libraries that take long to load are only loaded when they are needed.
 - The advice in a report names the right cause when a slow payment goes through during a later one.
 - Reports name each kind of harm, and compare cases with and without what made them harder.
 

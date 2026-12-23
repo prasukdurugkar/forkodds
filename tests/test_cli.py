@@ -1,5 +1,7 @@
 import argparse
 import json
+import subprocess
+import sys
 from pathlib import Path
 from random import Random
 
@@ -196,3 +198,11 @@ def test_a_server_that_is_not_running_is_explained(
     address = "http://127.0.0.1:9/v1/"
     assert run(monkeypatch, "test", "refunds", "--ai", "x", "--url", address) == cli.MISTAKE
     assert f"no answer from {address}" in capsys.readouterr().err
+
+
+def test_a_command_starts_without_the_slow_libraries() -> None:
+    """They take seconds to load, and most commands never use them."""
+    slow = "{'anthropic', 'scipy'} & {*sys.modules}"
+    code = f"import sys, forkodds.cli, forkodds.team.server; print({slow})"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert done.stdout.strip() == "set()"

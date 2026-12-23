@@ -1,15 +1,21 @@
-"""Claude, through the official Anthropic SDK."""
+"""Claude, through the official Anthropic SDK.
+
+The SDK takes seconds to load, so only a test with Claude loads it. The prices need none of it.
+"""
+
+from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
-
-from anthropic import Anthropic, APIConnectionError, APIStatusError
-from anthropic.types import Message, MessageParam, ToolParam, Usage
+from typing import TYPE_CHECKING, Any, Literal
 
 from forkodds.agent import Call, Reply
 from forkodds.models.pace import Pace, TryAgain, check
 from forkodds.world import Tool
+
+if TYPE_CHECKING:
+    from anthropic import Anthropic
+    from anthropic.types import Message, MessageParam, ToolParam, Usage
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
@@ -60,6 +66,8 @@ class ClaudeModel:
         self._effort = effort
 
     def ask(self, system: str, messages: Sequence[Any], tools: Sequence[Tool], seed: int) -> Reply:
+        from anthropic import APIConnectionError, APIStatusError
+
         declared: list[ToolParam] = [
             {"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools
         ]
