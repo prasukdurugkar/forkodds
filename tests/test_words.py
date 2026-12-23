@@ -1,6 +1,6 @@
 import pytest
 
-from forkodds.words import between, duration, how_soon, money, one_in
+from forkodds.words import a_or_an, between, duration, how_soon, money, one_in, sentence
 
 
 @pytest.mark.parametrize(
@@ -49,3 +49,13 @@ def test_amounts() -> None:
     assert duration(12) == "12 seconds"
     assert duration(600) == "10 minutes"
     assert duration(9000) == "2.5 hours"
+
+
+def test_another_sentence_can_follow_text_from_somewhere_else() -> None:
+    assert sentence("the computer actively refused it ") == "the computer actively refused it."
+    for whole in ("", "It ended.", "Why?", "(Install it.)", "It said: “No.”"):
+        assert sentence(whole) == whole
+
+
+def test_a_or_an() -> None:
+    assert [a_or_an(w) for w in ("refund", "order")] == ["a refund", "an order"]

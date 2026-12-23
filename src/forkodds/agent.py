@@ -284,12 +284,14 @@ def check(process: AgentProcess, state: Run, source: Source, used: Source) -> No
     world = process.make_world()
     turn = 0
     loss = 0.0
-    for event in state.events:
+    for index, event in enumerate(state.events, 1):
         while turn < event.turn:
             source.seed()  # Each reply from the AI uses up one seed.
             turn += 1
         if event.called:
             output, notes = world.call(event.tool, event.arguments, source)
+            if index == len(state.events) and process.done(state):
+                notes += world.close_run()  # As in ``_ended``.
             if (output, notes, world.loss()) != (event.result, event.notes, event.loss):
                 raise WorldError(
                     f"{event.tool} gave a different result when the same run was replayed. Use "

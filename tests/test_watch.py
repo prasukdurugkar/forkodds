@@ -285,7 +285,7 @@ def test_a_conversation_kept_at_openai_is_refused(gateway: Gateway) -> None:
 def test_a_silent_webhook_gets_fitting_advice(gateway: Gateway) -> None:
     make = lambda: ScenarioWorld(world())  # noqa: E731
     process = LiveProcess(make, WebhookAgent("http://127.0.0.1:9/run"), Asking(), gateway)
-    with pytest.raises(WorldError, match="Is your agent running"):
+    with pytest.raises(WorldError, match=r"\. Is your agent running"):
         study(process, Plan(5, repeats=0), 1)
 
 

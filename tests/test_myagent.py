@@ -10,11 +10,13 @@ from typing import Any
 import httpx
 import pytest
 
+from forkodds import server
+from forkodds.agent import BudgetReached
 from forkodds.desk.robot import Rules
 from forkodds.models.scripted import refund_robot
 from forkodds.myagent import READY_AGENTS, look, make_example, save_settings
 from forkodds.project import read_project
-from forkodds.server import build
+from forkodds.server import AgentTest, build, explain
 from forkodds.world import WorldError
 from forkodds.worlds import PAYMENTS
 
@@ -202,6 +204,27 @@ def test_nothing_is_read_or_started_without_the_secret(tmp_path: Path) -> None:
         assert secret not in web.get("/api/status").text
         assert secret not in web.get("/").text
     assert not started.exists()
+
+
+@pytest.mark.parametrize("unit", ["$", "replies"])
+def test_a_used_up_limit_says_where_to_raise_it(tmp_path: Path, unit: str) -> None:
+    folder = tmp_path / "agent"
+    folder.mkdir()
+    settings = '[job]\nworld = "stripe"\n[agent]\nai = "pretend"\n[test]\nmax_dollars = 0.5\n'
+    (folder / "forkodds.toml").write_text(settings, encoding="utf-8")
+    model = refund_robot(Rules("retry", "same", ignores=0))
+    model.unit = unit  # type: ignore[assignment]
+    tester = server.Tester(model, 2, 1, tmp_path, {})
+    tester._agent_spent = 2
+    [said] = tester.test_agent(AgentTest(str(folder), "", "", "quick", False))
+    assert "used up" in said["problem"]
+    assert str(folder.resolve() / "forkodds.toml") in said["problem"]
+    assert ("--max-dollars" in said["problem"]) == (unit == "$")
+    assert ("stops at $0.50" in said["problem"]) == (unit == "$")
+
+
+def test_a_limit_that_is_too_low_is_not_called_an_error_of_the_ai() -> None:
+    assert "max_dollars" in explain(BudgetReached())
 
 
 def test_the_page_tests_an_agent_and_checks_its_mistakes_again(tmp_path: Path) -> None:

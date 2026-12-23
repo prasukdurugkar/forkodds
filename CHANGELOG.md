@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- Fixed: a test stopped with "gave a different result when the same run was replayed" if an agent's last act was a tool call while a slow one was still on its way.
+- `forkodds learn` beside a ready-made system, such as `world = "stripe"`, says which `no_answer` to write under `[payments]`. Before, it ended with an error.
+- `forkodds test --markdown` makes the folder if it is missing. Before, it crashed after the whole test.
+- When the spending limit for your own agents on the page is used up, the message says where to raise it, also if your agent's settings hold a lower one.
+- Error messages from other programs end with a full stop before the next sentence, and the settings for WooCommerce say "an order".
+
 ## 0.6.0
 
 - New: `forkodds mcp` lets AI assistants use ForkOdds by themselves: Claude Code, Codex, Gemini CLI and others that speak MCP. They find your agent, set up a test, run it, and get the cause with the code that fixes it. They stay in your project's folder and below a spending limit. [How to connect](docs/MCP.md)

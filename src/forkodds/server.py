@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from forkodds.agent import AgentProcess, Model, ModelFailed, Stopped
+from forkodds.agent import AgentProcess, BudgetReached, Model, ModelFailed, Stopped
 from forkodds.failures import SavedFailure, check_again
 from forkodds.live import CLAUDE_KEY, SERVER_KEY
 from forkodds.models import PRETEND
@@ -205,7 +205,7 @@ class Tester:
         project = read_project(Path(found.folder) / SETTINGS)
         left = self._agent_limit - self._agent_spent
         if left <= 0:
-            yield {"problem": "The spending limit is used up. Restart ForkOdds with a higher one."}
+            yield {"problem": self._agent_limit_reached(project)}
             return
         plan = AGENT_SIZES[asked.size]
         project = replace(project, test=_limited(project, left))
@@ -249,6 +249,24 @@ class Tester:
             finally:
                 if process.model.unit == "$":
                     self._agent_spent += process.spent
+
+    def _agent_limit_reached(self, project: Project) -> str:
+        """Say how to go on, and where the limit is. The settings may hold a lower one."""
+        file = project.folder / SETTINGS
+        limit = money(self._agent_limit, "$")
+        said = f"Tests of your own agents on this page have used up the spending limit of {limit}."
+        if self._model.unit != "$":
+            return (
+                f"{said} Restart ForkOdds to begin again. For a higher limit, set max_dollars in "
+                f"{file} and test in the terminal, with: forkodds test"
+            )
+        said += " Restart ForkOdds to begin again, with --max-dollars 3 for a higher one."
+        if own := project.test.max_dollars:
+            said += (
+                f" Each test also stops at {money(own, '$')}, because of max_dollars in {file}. "
+                "Raise it there too."
+            )
+        return said
 
     def look(self, folder: str, start: str, company: str) -> Found:
         has_key = any(os.environ.get(name) for name in AI_KEYS)
@@ -311,6 +329,11 @@ def _failures(report: Report) -> list[SavedFailure]:
 def explain(error: Exception) -> str:
     if isinstance(error, WorldError):
         return str(error)[:500]
+    if isinstance(error, BudgetReached):
+        return (
+            "The spending limit is too low for even one run. It is max_dollars or max_tokens in "
+            f"your agent's {SETTINGS}, or else what is left of the limit of this page."
+        )
     if isinstance(error, ModelFailed) and isinstance(error.__cause__, Exception):
         error = error.__cause__
     code = getattr(error, "status_code", None)

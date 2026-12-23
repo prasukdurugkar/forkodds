@@ -45,7 +45,7 @@ from forkodds.guard.rules import Rules
 from forkodds.models.pace import Pace, TryAgain, check
 from forkodds.randomness import Source
 from forkodds.watch import Arrived, Asked, Watch, calls_in, runs_tools_itself
-from forkodds.words import GUIDES
+from forkodds.words import GUIDES, sentence
 from forkodds.world import CannotFork, World, WorldError, describe
 
 CLAUDE_KEY = "FORKODDS_CLAUDE_KEY"
@@ -236,7 +236,7 @@ class WebhookAgent:
             try:
                 response = self._http.post(self.name, json=connection.as_dict())
             except httpx.TransportError as problem:
-                session.end(f"No answer from {self.name}: {problem}")
+                session.end(sentence(f"No answer from {self.name}: {problem}"))
                 return
             failed = response.status_code >= 400
             session.end(f"It answered with status {response.status_code}." if failed else "")
@@ -615,7 +615,7 @@ class LiveProcess(AgentProcess):
                 break
             if isinstance(request, End):
                 if request.problem:
-                    self._break_off(state, f"The agent crashed: {request.problem[:300]}")
+                    self._break_off(state, sentence(f"The agent crashed: {request.problem[:300]}"))
                 else:
                     state.said_done = True
                 self.watch.turn(asked, arrived, None, earlier, state.stopped or "")
@@ -672,7 +672,7 @@ class LiveProcess(AgentProcess):
             if arrival is None or request is None:
                 raise _BrokeDown(f"A copy of it did nothing for {self._patience:g} seconds.")
             if isinstance(request, End):
-                raise _BrokeDown(f"A copy of it ended early. {request.problem}".strip())
+                raise _BrokeDown(f"A copy of it ended early. {sentence(request.problem)}".strip())
             if isinstance(request, GuardSaid):
                 arrival.answer(True)
                 continue

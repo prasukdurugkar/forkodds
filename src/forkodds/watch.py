@@ -14,7 +14,7 @@ from typing import Any
 
 from forkodds.gateway import WRONG_ADDRESS, AiRequest
 from forkodds.learn import REFUSED
-from forkodds.words import GUIDES
+from forkodds.words import GUIDES, sentence
 from forkodds.world import WorldError
 
 REFUSED_ITSELF = re.compile(
@@ -104,7 +104,7 @@ class Watch:
             if text is not None and WRONG_ADDRESS in text:
                 raise WorldError(
                     f"Your agent sends {call.name} to ForkOdds, but to a wrong address. "
-                    f"{text.strip()[:300]} The right ones: {GUIDES}/AGENTS.md"
+                    f"{sentence(text.strip()[:300])} The right ones: {GUIDES}/AGENTS.md"
                 )
             first = call.name not in self._seen
             if not first and next_request is None:

@@ -196,6 +196,7 @@ def test_an_agent_that_gets_stuck_or_crashes_is_reported_as_a_problem(gateway: G
 
     report = study(live(gateway, crashes), Plan(5, 10, 0), 1)
     assert any("crashed" in p and "out of paper" in p for p in report.problems)
+    assert all(problem.endswith(".") for problem in report.problems)
 
 
 class Afterwards(ScenarioWorld):
@@ -220,6 +221,35 @@ def test_what_arrives_after_the_end_counts(gateway: Gateway) -> None:
         report = study(process, Plan(3, 10, 0), 1)
         assert report.disasters == 3
         assert "It arrived after the end." in report.stories[0].events[-1]["notes"]
+
+
+class Hurried(Afterwards):
+    """The work is over after the first tool call, so nothing comes after it."""
+
+    def finished(self) -> bool:
+        return self.answered > 0
+
+
+def test_a_run_may_end_with_a_tool_call_while_something_is_on_its_way(gateway: Gateway) -> None:
+    def slow() -> Hurried:
+        return Hurried(replace(shop(), reminds=False))
+
+    def leaves(connection: Connection) -> None:
+        """Does what its AI says once, and never asks it again."""
+        with httpx.Client(timeout=60) as http:
+            asked = {"messages": [{"role": "user", "content": connection.task}]}
+            answer = http.post(f"{connection.openai_url}/chat/completions", json=asked).json()
+            for call in answer["choices"][0]["message"]["tool_calls"]:
+                given = json.loads(call["function"]["arguments"])
+                http.post(f"{connection.tools_url}/{call['function']['name']}", json=given)
+
+    whole = LiveProcess(slow, FunctionAgent("agent", leaves), CarelessUpstream(), gateway)
+    for process in (whole, AgentProcess(slow, Careless())):
+        report = study(process, Plan(3, 10, 0), 1)
+        assert report.disasters == 3
+        last = report.stories[0].events[-1]
+        assert last["tool"]
+        assert "It arrived after the end." in last["notes"]
 
 
 ANTHROPIC_AGENT = """

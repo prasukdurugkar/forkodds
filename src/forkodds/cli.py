@@ -19,6 +19,7 @@ from forkodds.agent import BudgetReached, ModelFailed
 from forkodds.failures import FOLDER as FAILURES
 from forkodds.failures import SavedFailure, check_again, load_failures, save_failures
 from forkodds.files import load_world
+from forkodds.learn import Lessons
 from forkodds.models import CLAUDE_KEY, PRETEND, CannotConnect
 from forkodds.myagent import READY_AGENTS, make_example
 from forkodds.project import (
@@ -36,7 +37,7 @@ from forkodds.report import headline, summary, verdict, what_went_wrong, write
 from forkodds.settings import read_odds, read_toml
 from forkodds.study import Progress, Report, study
 from forkodds.versions import Comparison, compare
-from forkodds.words import money
+from forkodds.words import a_or_an, money
 from forkodds.world import World, WorldError, describe
 from forkodds.worlds import COMPANIES, READY_MADE
 from forkodds.worlds.payments import PaymentCompany
@@ -319,14 +320,36 @@ def _share(count: int, rate: float) -> str:
 LIKE_ERROR = re.compile(r"err|status|exception|fail|outcome|result_?code|problem", re.IGNORECASE)
 
 
+LOOKS_UP = re.compile(r"get|list|show|find|fetch|look|search|status|check|cancel", re.IGNORECASE)
+
+
+def _payment_rates(lessons: Lessons, company: type[PaymentCompany]) -> str:
+    """What to write for a ready-made system, whose tools may have other names in the logs."""
+    thing = company.thing
+    sends = [n for n in lessons.tools if thing in n.lower() and not LOOKS_UP.search(n)]
+    rates = [
+        f"  no_answer = {min(lessons.tools[name].rate('no_answer'), 0.95):.3g}  # {name}"
+        for name in sends or lessons.tools
+    ]
+    which = "this" if len(sends) == 1 else f"the line of the tool that makes {a_or_an(thing)}"
+    return (
+        f"\n{SETTINGS} uses the ready-made {company.brand}, which needs no file with rates. "
+        f"Instead, write {which} under [payments]:\n\n" + "\n".join(rates)
+    )
+
+
 def _learn(arguments: argparse.Namespace) -> int:
     from forkodds.learn import learn, write_rates
 
     lessons = learn(arguments.logs, arguments.tool_field, arguments.error_field)
     settings = Path(SETTINGS)
     known = None
+    company = None
     if settings.exists():
-        known = set(read_toml(settings).section("tools").names())
+        project = read_toml(settings)
+        company = COMPANIES.get(str(project.section("job").raw("world", "")))
+        # The ready-made systems have their own setting instead of a list of tools.
+        known = None if company else set(project.section("tools").names())
     if lessons.no_error_field:
         has = ", ".join(lessons.no_error_field[:20])
         likely = [n for n in lessons.no_error_field if LIKE_ERROR.search(n)]
@@ -368,6 +391,9 @@ def _learn(arguments: argparse.Namespace) -> int:
     unknown = sorted(set(lessons.tools) - known) if known is not None else []
     if unknown:
         print(f"\nNot in {SETTINGS}, so not saved: {', '.join(unknown)}")
+    if company:
+        print(_payment_rates(lessons, company))
+        return 0
     if known is not None and len(unknown) == len(lessons.tools):
         raise UsageError(f"None of these tools are in {SETTINGS}.")
     write_rates(lessons, arguments.logs, known, arguments.save)
@@ -509,6 +535,7 @@ def _test(arguments: argparse.Namespace) -> int:
         ci.write_junit(report, comparison, arguments.junit, not_compared)
     markdown = ci.as_markdown(report, comparison, link)
     if arguments.markdown:
+        arguments.markdown.parent.mkdir(parents=True, exist_ok=True)
         arguments.markdown.write_text(markdown, encoding="utf-8")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as shown:

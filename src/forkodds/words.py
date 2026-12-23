@@ -48,6 +48,17 @@ def how_soon(odds: float, runs_per_day: int) -> str:
     return f"about once every {_round(days / 365):,} years"
 
 
+def sentence(text: str) -> str:
+    """Text from somewhere else, such as an error, so that another sentence can follow it."""
+    text = text.strip()
+    return text if not text or text[-1] in ".!?…" or text.endswith((".)", ".”")) else f"{text}."
+
+
+def a_or_an(thing: str) -> str:
+    """Write "a refund" or "an order"."""
+    return f"{'an' if thing[0] in 'aeiou' else 'a'} {thing}"
+
+
 def money(amount: float, unit: str) -> str:
     if unit == "$":
         if amount == 0:

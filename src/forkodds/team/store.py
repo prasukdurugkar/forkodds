@@ -40,7 +40,6 @@ CREATE TABLE IF NOT EXISTS history (
 """
 FACTS = (
     "world", "model", "odds", "range", "source", "verdict", "runs", "disasters", "some_loss",
-    "idle",
     "forked_runs", "spent", "unit", "limit", "setup", "disaster", "started", "headline", "summary",
     "judgement", "idle",
 )  # fmt: skip

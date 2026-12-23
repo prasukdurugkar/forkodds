@@ -11,6 +11,7 @@ from forkodds.advice import advise
 from forkodds.agent import AgentProcess
 from forkodds.project import read_project
 from forkodds.study import Plan, Report, study
+from forkodds.wizard import write_payment_settings
 from forkodds.world import WorldError
 from forkodds.worlds.payments import PaymentCompany
 from forkodds.worlds.payments.calcom import EVENT, OTHERS, TAKEN, CalCom
@@ -263,6 +264,13 @@ def test_changing_the_wrong_booking_gets_its_own_code() -> None:
 
 
 # Settings.
+
+
+def test_the_settings_say_an_order_and_a_booking(tmp_path: Path) -> None:
+    for company, words in (("woocommerce", "an order"), ("cal-com", "a booking")):
+        file = tmp_path / f"{company}.toml"
+        write_payment_settings(file, company)
+        assert f"How often {words} call times out" in file.read_text(encoding="utf-8")
 
 
 def test_own_bookings_and_orders(tmp_path: Path) -> None:

@@ -187,6 +187,35 @@ def test_logs_without_the_error_field_do_not_look_safe(
     assert "no line has the field error" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("company", "tools", "said"),
+    [
+        ("stripe", ["refund_payment", "get_refund"], "write this under"),
+        ("woocommerce", ["pay", "look"], "write the line of the tool that makes an order"),
+    ],
+)
+def test_logs_beside_a_ready_made_system_name_its_own_setting(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    company: str,
+    tools: list[str],
+    said: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "forkodds.toml").write_text(f'[job]\nworld = "{company}"\n', encoding="utf-8")
+    calls = [{"tool": tools[0], "error": "timeout" if i == 0 else ""} for i in range(99)]
+    lines = [json.dumps(call) for call in [*calls, {"tool": tools[1], "error": ""}]]
+    (tmp_path / "log.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    assert run(monkeypatch, "learn", "log.jsonl") == 0
+    shown = capsys.readouterr().out
+    assert said in shown
+    assert f"no_answer = 0.015  # {tools[0]}" in shown
+    assert (f"# {tools[1]}" in shown) == (company == "woocommerce")
+    assert "not saved" not in shown
+    assert not (tmp_path / "forkodds-rates.toml").exists()
+
+
 def test_odds_can_be_written_in_several_ways() -> None:
     assert read_odds("1/1000") == read_odds("1 in 1,000") == read_odds("0.001")
     for wrong in ("2", "0", "often", "1/0"):
@@ -452,7 +481,7 @@ def test_the_whole_flow_from_the_command_line(
 
     lazy = "def answer(messages, tools):\n    return {'content': 'Sorry, I cannot help.'}\n"
     (tmp_path / "bot.py").write_text(lazy, encoding="utf-8")
-    junit = ("--junit", "results.xml", "--markdown", "result.md")
+    junit = ("--junit", "results.xml", "--markdown", "new/result.md")
     code = run(monkeypatch, "test", *small, "--compare-with", "one.json", *junit)
     said = capsys.readouterr().out
     assert code == cli.MISTAKE
@@ -463,7 +492,7 @@ def test_the_whole_flow_from_the_command_line(
     results = ElementTree.parse(tmp_path / "results.xml").getroot()
     saved = len(list((tmp_path / "forkodds-failures").glob("*.json")))
     assert int(results.attrib["failures"]) == 1 + saved
-    assert "✅" not in (tmp_path / "result.md").read_text(encoding="utf-8")
+    assert "✅" not in (tmp_path / "new" / "result.md").read_text(encoding="utf-8")
 
     assert run(monkeypatch, "test", *small, "--send") == cli.MISTAKE
     assert "FORKODDS_TEAM" in capsys.readouterr().err

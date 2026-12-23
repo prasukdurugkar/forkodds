@@ -13,7 +13,7 @@ from forkodds.agent import AgentProcess
 from forkodds.scenario import ScenarioWorld
 from forkodds.study import Plan, study
 from forkodds.team.server import TRIES, TRIES_IN_ALL, Team
-from forkodds.team.store import Refused, Store
+from forkodds.team.store import FACTS, Refused, Store
 
 PASSWORD = "correct horse battery"
 
@@ -300,3 +300,7 @@ def test_short_passwords_and_bad_invitations(team: Team, admin: TestClient) -> N
     for sent in (("nobody", "N", "viewer"), ("a@b.c", "", "viewer"), ("a@b.c", "N", "owner")):
         with pytest.raises(Refused):
             team.store.invite(*sent, by="test")
+
+
+def test_no_part_of_a_report_is_listed_twice() -> None:
+    assert len(set(FACTS)) == len(FACTS)

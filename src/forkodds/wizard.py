@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from forkodds.toolfiles import read_tools
-from forkodds.words import GUIDES, SIGNS
+from forkodds.words import GUIDES, SIGNS, a_or_an
 from forkodds.world import Tool, WorldError
 from forkodds.worlds import COMPANIES
 from forkodds.worlds.payments import PaymentCompany
@@ -121,7 +121,7 @@ def write_payment_settings(
         *agent,
         "",
         "[payments]",
-        f"no_answer = 0.01  # How often a {world.thing} call times out. See: forkodds learn",
+        f"no_answer = 0.01  # How often {a_or_an(world.thing)} call times out. See: forkodds learn",
         "after_no_answer = { done = 1, late = 1, lost = 1 }  # What really happened then.",
         f"late_after = 3    # A late {world.thing} goes through within this many more calls.",
         "# outage = 1      # Try it in an outage: many calls in a row fail, lookups too.",
