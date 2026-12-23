@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.6.1
 
 - Fixed: a test stopped with "gave a different result when the same run was replayed" if an agent's last act was a tool call while a slow one was still on its way.
 - `forkodds learn` beside a ready-made system, such as `world = "stripe"`, says which `no_answer` to write under `[payments]`. Before, it ended with an error.
