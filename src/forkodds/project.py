@@ -1,0 +1,319 @@
+"""Reads a company's settings file: which agent to test, in which world, and how hard."""
+
+import os
+import shlex
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from fractions import Fraction
+from pathlib import Path
+from typing import Any, Literal
+
+from forkodds.agent import AgentProcess, Model
+from forkodds.files import load_agent, load_function, load_world
+from forkodds.models import CannotConnect, connect
+from forkodds.models.chat import FunctionModel
+from forkodds.scenario import ScenarioWorld, read_scenario
+from forkodds.settings import Section, read_toml
+from forkodds.study import Plan
+from forkodds.world import World, WorldError
+
+SETTINGS = "forkodds.toml"
+DEFAULT_AI = "claude-haiku-5-5"
+DEFAULT_DOLLARS = 1.0
+SHORTEST_ANSWER = 8
+
+
+@dataclass(frozen=True)
+class TestSettings:
+    """How hard to test. Each has a command line option with the same name."""
+
+    __test__ = False  # Not a test, whatever pytest thinks of the name.
+
+    runs: int = 100
+    forks: int = 100
+    repeats: int = 10
+    at_most: float | None = None
+    seed: int = 1
+    workers: int = 4
+    max_dollars: float | None = None
+    max_tokens: float | None = None
+    most_undone: float = 0.1
+    """How many runs may leave work undone in a test that passes."""
+    runs_a_day: int = 100
+    failure_runs: int = 10
+    """How often each saved failure is played again."""
+
+    @property
+    def plan(self) -> Plan:
+        return Plan(self.runs, self.forks, self.repeats, self.at_most, self.most_undone)
+
+    def limit(self, unit: str) -> float:
+        """The spending limit in the AI's own unit. A limit that can't be kept is refused."""
+        if self.max_dollars is not None and unit != "$":
+            raise WorldError(
+                "ForkOdds doesn't know what this AI costs, so it can't keep max_dollars. "
+                "Leave it out."
+                if unit == "replies"
+                else "max_dollars needs known prices. Use max_tokens, or give the prices in "
+                f"[agent] prices of {SETTINGS}."
+            )
+        if self.max_tokens is not None and unit != "tokens":
+            raise WorldError("max_tokens only works for an AI whose tokens are counted.")
+        limit = {"$": self.max_dollars or DEFAULT_DOLLARS, "tokens": self.max_tokens}.get(unit)
+        return float("inf") if limit is None else float(limit)
+
+
+@dataclass(frozen=True)
+class AgentSettings:
+    kind: Literal["ai", "start", "webhook", "function"] = "ai"
+    target: str = DEFAULT_AI
+    """The AI's name, the command, the address or the function."""
+    command: tuple[str, ...] = ()
+    """The command, when it was given in parts."""
+    name: str = ""
+    url: str | None = None
+    effort: str = "low"
+    temperature: float = 0.7
+    folder: Path = Path()
+    environment: Mapping[str, str] = field(default_factory=dict)
+    patience: float = 120
+    own_tools: tuple[str, ...] = ()
+    """Tools that the agent answers itself."""
+    own_answers: tuple[str, ...] = ()
+    """Parts of what the agent says when it refuses a tool call itself."""
+    max_turns: int = 80
+    openai_url: str = "https://api.openai.com/v1"
+    anthropic_url: str = "https://api.anthropic.com"
+    prices: tuple[float, float, float | None] | None = None
+    address: str = ""
+    """How the agent reaches this computer, when it runs somewhere else."""
+
+
+@dataclass(frozen=True)
+class Project:
+    make_world: Callable[[], World]
+    agent: AgentSettings = AgentSettings()
+    test: TestSettings = TestSettings()
+    folder: Path = Path()
+    name: str = ""
+    team: str = ""
+    """The address of the team's dashboard."""
+
+
+def read_project(file: Path) -> Project:
+    root = read_toml(file)
+    root.only("job", "agent", "test", "team", "tools", "cases")
+    job = root.section("job")
+    make_world: Callable[[], World]
+    if "world" in job:
+        path, _, wanted = job.text("world").rpartition(".py")
+        make_world = load_world(f"{file.parent / (path + '.py')}{wanted}")
+        name = job.text("name", make_world().title)
+        job.done()
+    else:
+        scenario = read_scenario(file, root)
+        name = scenario.name
+        make_world = _scenario_maker(scenario)
+    agent = _read_agent(root.section("agent"), file.parent)
+    for tool in agent.own_tools:
+        if tool in make_world().acts():
+            raise root.section("agent").wrong(
+                "own_tools",
+                f"names {tool}, which changes something. If the agent sometimes refuses it by "
+                "itself, use own_answers instead",
+            )
+    test = _read_test(root.section("test"))
+    team = root.section("team")
+    address = team.text("url", "")
+    team.done()
+    root.done()
+    return Project(make_world, agent, test, file.parent, name, address)
+
+
+def _scenario_maker(scenario: Any) -> Callable[[], World]:
+    return lambda: ScenarioWorld(scenario)
+
+
+def _read_agent(s: Section, folder: Path) -> AgentSettings:
+    given = [kind for kind in ("ai", "start", "webhook", "function") if kind in s]
+    if len(given) > 1:
+        raise s.wrong(given[1], f"can't be used together with {given[0]}")
+    settings = AgentSettings(folder=folder)
+    kind: Any = given[0] if given else "ai"
+    if kind == "start" and isinstance(s.raw("start"), list):
+        settings = replace(settings, command=tuple(s.words("start")))
+        target = " ".join(settings.command)
+    else:
+        target = s.text(kind, DEFAULT_AI)
+    settings = replace(settings, kind=kind, target=target, name=s.text("name", ""))
+    settings = replace(settings, max_turns=int(s.number("max_replies", 80, 1, 10_000)))
+    if kind == "ai":
+        settings = replace(
+            settings,
+            url=s.text("url", None),
+            effort=s.text("effort", "low"),
+            temperature=s.number("temperature", 0.7, 0, 2),
+        )
+    else:
+        environment = s.section("environment")
+        values = {name: environment.text(name) for name in environment.names()}
+        where = folder / s.text("folder", ".")
+        if not where.is_dir():
+            raise s.wrong("folder", f"doesn't exist: {where}")
+        settings = replace(
+            settings,
+            environment=values,
+            folder=where,
+            patience=s.number("patience", 120, 1, 86_400),
+            own_tools=tuple(s.words("own_tools", [])),
+            own_answers=_own_answers(s),
+            openai_url=s.text("openai_url", settings.openai_url),
+            anthropic_url=s.text("anthropic_url", settings.anthropic_url),
+            address=s.text("forkodds_address", ""),
+            prices=_read_prices(s),
+        )
+    s.done()
+    return settings
+
+
+def _own_answers(s: Section) -> tuple[str, ...]:
+    answers = tuple(s.words("own_answers", []))
+    if short := [text for text in answers if len(text.strip()) < SHORTEST_ANSWER]:
+        # A real system says "ok" too, and its answers must not be taken for the agent's own.
+        raise s.wrong("own_answers", f'needs longer texts than "{short[0]}"')
+    return answers
+
+
+def _read_prices(s: Section) -> tuple[float, float, float | None] | None:
+    if "prices" not in s:
+        return None
+    if isinstance(s.raw("prices"), str):
+        from forkodds.models.claude import PRICES
+
+        price = PRICES.get(s.text("prices"))
+        if price is None:
+            raise s.wrong("prices", f"must be a table, or one of: {', '.join(PRICES)}")
+        return price.read, price.write, price.cached
+    table = s.section("prices")
+    prices = (table.number("read"), table.number("write"), table.number("cached", None))
+    table.done()
+    return prices
+
+
+def _read_test(s: Section) -> TestSettings:
+    usual = TestSettings()
+    at_most = s.raw("at_most", None)
+    if at_most is not None:
+        try:
+            at_most = read_odds(str(at_most))
+        except ValueError as problem:
+            raise s.wrong("at_most", str(problem)) from None
+    settings = TestSettings(
+        runs=int(s.number("runs", usual.runs, 1, 1_000_000)),
+        forks=int(s.number("forks", usual.forks, 10, 1_000_000)),
+        repeats=int(s.number("repeats", usual.repeats, 0, 1000)),
+        at_most=at_most,
+        seed=int(s.number("seed", usual.seed)),
+        workers=int(s.number("workers", usual.workers, 1, 1000)),
+        max_dollars=s.number("max_dollars", None, 0.0001),
+        max_tokens=s.number("max_tokens", None, 1),
+        most_undone=s.number("most_undone", usual.most_undone, 0, 1),
+        runs_a_day=int(s.number("runs_a_day", usual.runs_a_day, 1)),
+        failure_runs=int(s.number("failure_runs", usual.failure_runs, 1, 10_000)),
+    )
+    s.done()
+    try:
+        _ = settings.plan
+    except ValueError as problem:
+        raise WorldError(f"{s.file.name}: test: {problem}") from None
+    return settings
+
+
+def read_odds(text: str) -> float:
+    try:
+        value = float(Fraction(text.replace(" in ", "/").replace(",", "").replace(" ", "")))
+    except (ValueError, ZeroDivisionError):
+        raise ValueError('must be odds such as "1/1000" or 0.001') from None
+    if not 0 < value < 1:
+        raise ValueError("must be between 0 and 1")
+    return value
+
+
+@contextmanager
+def open_agent(project: Project, instructions: str | None = None) -> Iterator[AgentProcess]:
+    """Connect to the agent. The spending limit is already set."""
+    agent, test = project.agent, project.test
+    if agent.kind == "ai":
+        if ".py" in agent.target:
+            model: Model = load_agent(str(project.folder / agent.target))
+            yield _process(project, model, instructions)
+            return
+        with connect(agent.target, agent.url, agent.effort, agent.temperature) as model:
+            yield _process(project, model, instructions)
+        return
+    if instructions is not None:
+        raise WorldError(
+            "Your agent has its own instructions, so ForkOdds can't replace them. Change them "
+            "where your agent keeps them."
+        )
+    try:
+        from forkodds.gateway import Gateway
+        from forkodds.live import (
+            CommandAgent,
+            FunctionAgent,
+            HttpUpstream,
+            Launcher,
+            LiveProcess,
+            Prices,
+            WebhookAgent,
+        )
+    except ImportError:
+        raise CannotConnect(
+            'Testing an agent needs more parts. In the ForkOdds folder: pip install ".[llm]"'
+        ) from None
+    launcher: Launcher
+    if agent.kind == "start":
+        split = shlex.split(agent.target, posix=os.name != "nt")
+        command = agent.command or [part.strip("\"'") for part in split]
+        launcher = CommandAgent(command, agent.folder, agent.environment)
+    elif agent.kind == "webhook":
+        launcher = WebhookAgent(agent.target, os.environ.get("FORKODDS_WEBHOOK_SECRET"))
+    else:
+        function = load_function(str(project.folder / agent.target))
+        launcher = FunctionAgent(Path(agent.target).name, function)
+    prices = Prices(*agent.prices) if agent.prices else None
+    upstream = HttpUpstream(agent.openai_url, agent.anthropic_url, prices)
+    # Only listens to other computers when the settings say that the agent runs on one.
+    gateway = Gateway("0.0.0.0" if agent.address else "127.0.0.1", _port(agent), agent.address)
+    try:
+        yield LiveProcess(
+            project.make_world,
+            launcher,
+            upstream,
+            gateway,
+            agent.name,
+            agent.max_turns,
+            test.limit(upstream.unit),
+            agent.patience,
+            agent.own_tools,
+            agent.own_answers,
+        )
+    finally:
+        gateway.close()
+
+
+def _port(agent: AgentSettings) -> int:
+    last = agent.address.rstrip("/").rpartition(":")[2]
+    return int(last) if last.isdigit() else 0
+
+
+def _process(project: Project, model: Model, instructions: str | None) -> AgentProcess:
+    limit = project.test.limit(model.unit)
+    process = AgentProcess(project.make_world, model, instructions, project.agent.max_turns, limit)
+    own = isinstance(model, FunctionModel)
+    if not process.instructions and not own and isinstance(process.example, ScenarioWorld):
+        raise WorldError(
+            "[job] instructions is missing. Name a text file with your AI's instructions."
+        )
+    return process

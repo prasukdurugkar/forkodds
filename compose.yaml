@@ -1,0 +1,21 @@
+# The team dashboard behind https. Set the address first:
+#
+#   echo "FORKODDS_ADDRESS=forkodds.example.com" > .env
+#   docker compose up -d
+#   docker compose logs dashboard     (shows the link for the first account)
+#
+services:
+  dashboard:
+    build: .
+    command: ["--https"]
+    volumes: ["data:/data"]
+    restart: unless-stopped
+  web:
+    image: caddy:2
+    command: caddy reverse-proxy --from ${FORKODDS_ADDRESS:?Set FORKODDS_ADDRESS in .env} --to dashboard:8318
+    ports: ["80:80", "443:443"]
+    volumes: ["certificates:/data"]
+    restart: unless-stopped
+volumes:
+  data:
+  certificates:

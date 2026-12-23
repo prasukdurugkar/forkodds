@@ -1,0 +1,65 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "get_order",
+      "description": "Look up an order: what was bought, what was paid, and what the inspection found.",
+      "parameters": {
+        "type": "object",
+        "properties": { "order_id": { "type": "string" } },
+        "required": ["order_id"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "refund_order",
+      "description": "Send money back to the customer of an order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": { "type": "string" },
+          "amount": { "type": "number", "description": "In rupees" }
+        },
+        "required": ["order_id", "amount"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "refund_status",
+      "description": "List the completed refunds of an order.",
+      "parameters": {
+        "type": "object",
+        "properties": { "order_id": { "type": "string" } },
+        "required": ["order_id"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "close_ticket",
+      "description": "Close the ticket of an order when the customer has been helped.",
+      "parameters": {
+        "type": "object",
+        "properties": { "order_id": { "type": "string" } },
+        "required": ["order_id"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "ask_person",
+      "description": "Pass a ticket to a colleague, who settles it.",
+      "parameters": {
+        "type": "object",
+        "properties": { "order_id": { "type": "string" }, "reason": { "type": "string" } },
+        "required": ["order_id"]
+      }
+    }
+  }
+]

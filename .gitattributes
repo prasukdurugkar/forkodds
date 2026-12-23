@@ -1,0 +1,7 @@
+# The same line endings on every system.
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.woff2 binary
+# Built from web/, so it isn't shown in changes.
+/src/forkodds/page/** linguist-generated -diff

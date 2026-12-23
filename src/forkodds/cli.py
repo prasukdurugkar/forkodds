@@ -1,0 +1,620 @@
+"""Crash tests for AI agents: how often does yours make a rare, costly mistake?"""
+
+import argparse
+import json
+import math
+import os
+import re
+import sys
+import time
+import traceback
+from collections.abc import Mapping
+from dataclasses import fields, replace
+from difflib import get_close_matches
+from pathlib import Path
+from typing import Any, NoReturn
+
+from forkodds import ci
+from forkodds.agent import BudgetReached, ModelFailed
+from forkodds.failures import FOLDER as FAILURES
+from forkodds.failures import SavedFailure, check_again, load_failures, save_failures
+from forkodds.files import load_world
+from forkodds.models import PRETEND, CannotConnect
+from forkodds.project import (
+    DEFAULT_AI,
+    SETTINGS,
+    AgentSettings,
+    Project,
+    TestSettings,
+    open_agent,
+    read_odds,
+    read_project,
+)
+from forkodds.report import headline, summary, verdict, write
+from forkodds.settings import read_toml
+from forkodds.study import Progress, Report, study
+from forkodds.versions import Comparison, compare
+from forkodds.words import money
+from forkodds.world import World, WorldError, describe
+from forkodds.worlds import READY_MADE
+from forkodds.worlds.refunds import RefundDesk
+
+STARTER = Path(__file__).parent / "worlds" / "starter.py"
+EXIT_CODES = {None: 0, "pass": 0, "fail": 1, "unsure": 2}
+MISTAKE = 3
+"""The exit code when the test could not run."""
+
+
+def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")  # Windows may default to one without "₹".
+    arguments = _parser().parse_args()
+    try:
+        sys.exit(arguments.run(arguments))
+    except (CannotConnect, WorldError, UsageError) as problem:
+        print(problem, file=sys.stderr)
+        sys.exit(MISTAKE)
+    except ModelFailed as problem:
+        print(f"The AI gave no answer: {problem}", file=sys.stderr)
+        sys.exit(MISTAKE)
+    except BudgetReached:
+        print("The spending limit is too low for even one run.", file=sys.stderr)
+        sys.exit(MISTAKE)
+    except Exception as problem:
+        # Never let a crash end with 1, which means that the AI failed the test.
+        traceback.print_exc()
+        print(f"\nThe test could not run. {describe(problem)}", file=sys.stderr)
+        sys.exit(MISTAKE)
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        sys.exit(MISTAKE)
+
+
+class UsageError(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(MISTAKE, f"{message}\n")
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = _Parser(prog="forkodds", description=__doc__)
+    commands = parser.add_subparsers(required=True, metavar="command")
+
+    init = commands.add_parser("init", help="set up ForkOdds for your own agent")
+    init.add_argument("--tools", type=Path, help="your agent's tool list, in JSON, or OpenAPI")
+    init.add_argument("--file", type=Path, default=Path(SETTINGS), help=f"where ({SETTINGS})")
+    init.set_defaults(run=_init)
+
+    learn = commands.add_parser("learn", help="learn from your logs how often tools fail")
+    learn.add_argument("logs", type=Path, help="OpenTelemetry traces, or one JSON object a line")
+    learn.add_argument("--tool-field", default="tool", help="the tool's name in plain logs (tool)")
+    learn.add_argument("--error-field", default="error", help="what went wrong (error)")
+    learn.add_argument("--save", type=Path, default=Path("forkodds-rates.toml"))
+    learn.set_defaults(run=_learn)
+
+    test = commands.add_parser("test", help="test an agent and write a report")
+    test.add_argument(
+        "world",
+        nargs="?",
+        help=f"a settings file ({SETTINGS}), your own Python world, or one of: "
+        + ", ".join(READY_MADE),
+    )
+    test.add_argument("--instructions", type=Path, help="a text file to use as instructions")
+    test.add_argument("--runs", type=int, help="ordinary runs (100)")
+    test.add_argument("--forks", type=int, help="forked runs in each stage (100)")
+    test.add_argument(
+        "--repeats", type=int, help="forked estimates: at least 5 (10), or 0 for none"
+    )
+    test.add_argument(
+        "--at-most",
+        type=_odds,
+        metavar="ODDS",
+        help="odds you accept, such as 1/1000. The exit code is then 0 for passed, 1 for "
+        "failed and 2 for not proven",
+    )
+    test.add_argument("--seed", type=int)
+    test.add_argument("--runs-a-day", type=int, help="how often your agent runs (100)")
+    test.add_argument("--failure-runs", type=int, help="runs for each saved failure (10)")
+    test.add_argument("--report", type=Path, help="where to save the page (reports folder)")
+    test.add_argument("--junit", type=Path, help="also write results for a build system")
+    test.add_argument("--markdown", type=Path, help="also write a summary for a pull request")
+    test.add_argument(
+        "--compare-with",
+        metavar="BEFORE",
+        help="an earlier report (.json), or a branch on the team dashboard. The test fails if "
+        "the agent got worse",
+    )
+    test.add_argument("--send", action="store_true", help="send the result to the team dashboard")
+    test.set_defaults(run=_test)
+
+    serve = commands.add_parser("serve", help="open the page, with a real AI to test")
+    serve.add_argument("world", nargs="?", help="your own world. Without it, the ready-made jobs")
+    serve.add_argument("--port", type=int, default=8317)
+    serve.add_argument("--reports", type=Path, default=Path("forkodds-reports"))
+    serve.set_defaults(run=_serve)
+
+    for command in (test, serve):
+        command.add_argument(
+            "--ai",
+            help=f"which AI to test: a model ({DEFAULT_AI}), your own function such as "
+            f"my_agent.py:answer, or '{PRETEND}' to try the refund desk for free",
+        )
+        command.add_argument("--url", help="address of an OpenAI-compatible server to use instead")
+        command.add_argument("--effort", help="how much Claude thinks (low)")
+        command.add_argument("--temperature", type=float, help="not used by Claude (0.7)")
+        command.add_argument("--max-dollars", type=_amount, help="spending limit (1)")
+        command.add_argument("--max-tokens", type=_amount, help="limit when prices aren't known")
+        command.add_argument("--workers", type=int, help="runs at the same time (4)")
+
+    save = commands.add_parser("save", help="save the disasters in a report, to test them again")
+    save.add_argument("report", type=Path, help="the .json file next to a report")
+    save.add_argument("--folder", type=Path, default=Path(FAILURES))
+    save.set_defaults(run=_save)
+
+    versions = commands.add_parser("compare", help="compare two reports")
+    versions.add_argument("before", type=Path, help="the .json file next to a report")
+    versions.add_argument("after", type=Path)
+    versions.set_defaults(run=_compare)
+
+    new = commands.add_parser("new", help="start a world in Python, when settings aren't enough")
+    new.add_argument("file", type=Path, help="for example my_world.py")
+    new.set_defaults(run=_new)
+
+    team = commands.add_parser("team", help="run the dashboard that a team shares")
+    team.add_argument("--data", type=Path, default=Path("forkodds-team"), help="where to keep data")
+    team.add_argument("--host", default="127.0.0.1", help="0.0.0.0 lets other computers in")
+    team.add_argument("--port", type=int, default=8318)
+    team.add_argument("--https", action="store_true", help="people reach it over https")
+    team.add_argument("--back-up", type=Path, metavar="FILE", help="copy all data to a file")
+    team.add_argument("--restore", type=Path, metavar="FILE", help="put a copy back")
+    team.add_argument("--new-link", metavar="EMAIL", help="a link to choose a new password")
+    team.set_defaults(run=_team)
+
+    validate = commands.add_parser("validate", help="check the method against exact answers")
+    validate.add_argument("--repeats", type=int, default=400)
+    validate.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    validate.add_argument("--seed", type=int, default=1)
+    validate.set_defaults(run=_validate)
+    return parser
+
+
+def _odds(text: str) -> float:
+    try:
+        return read_odds(text)
+    except ValueError as problem:
+        raise argparse.ArgumentTypeError(str(problem)) from None
+
+
+def _amount(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = 0
+    if not value > 0:
+        raise argparse.ArgumentTypeError("The spending limit must be above 0.")
+    return value
+
+
+# Setting up.
+
+
+def _init(arguments: argparse.Namespace) -> int:
+    from forkodds.wizard import write_settings
+
+    print(write_settings(arguments.file, arguments.tools))
+    return 0
+
+
+def _new(arguments: argparse.Namespace) -> int:
+    file: Path = arguments.file.with_suffix(".py")
+    if file.exists():
+        raise UsageError(f"{file} already exists.")
+    name = "".join(word.capitalize() for word in re.findall(r"[A-Za-z0-9]+", file.stem))
+    name = name if name[:1].isalpha() else f"World{name}"
+    text = STARTER.read_text(encoding="utf-8")
+    file.write_text(
+        text.replace("my_world.py", file.name).replace("MyWorld", name), encoding="utf-8"
+    )
+    print(
+        f"Created {file}. Try it with a pretend AI, for free:\n\n"
+        f"  forkodds test {file} --ai {file}:pretend_ai\n\n"
+        f"Then make it yours, and test a real one:\n\n  forkodds test {file}"
+    )
+    return 0
+
+
+def _share(count: int, rate: float) -> str:
+    return f"{count:,} ({rate:.2%})" if count else f"none (use {rate:.2%})"
+
+
+LIKE_ERROR = re.compile(r"err|status|exception|fail|outcome|result_?code|problem", re.IGNORECASE)
+
+
+def _learn(arguments: argparse.Namespace) -> int:
+    from forkodds.learn import learn, write_rates
+
+    lessons = learn(arguments.logs, arguments.tool_field, arguments.error_field)
+    settings = Path(SETTINGS)
+    known = None
+    if settings.exists():
+        known = set(read_toml(settings).section("tools").names())
+    if lessons.no_error_field:
+        has = ", ".join(lessons.no_error_field[:20])
+        likely = [n for n in lessons.no_error_field if LIKE_ERROR.search(n)]
+        if likely:
+            raise UsageError(
+                f"No line has the field {arguments.error_field}, so every call would count as "
+                f"fine. Is it {likely[0]}? Then add --error-field {likely[0]}. Otherwise rename "
+                f"that field. The lines have: {has}"
+            )
+        print(
+            f"Warning: no line has the field {arguments.error_field}, so every call counts as "
+            f"fine. If your logs do show failures, name the field with --error-field. The lines "
+            f"have: {has}\n",
+            file=sys.stderr,
+        )
+    width = max(len(name) for name in lessons.tools)
+    print(f"{'Tool'.ljust(width)}  {'Calls':>8}  {'No answer':>18}  {'Error':>18}")
+    for name, record in lessons.tools.items():
+        shares = [_share(getattr(record, k), record.rate(k)) for k in ("no_answer", "error")]
+        print(f"{name.ljust(width)}  {record.calls:>8,}  {shares[0]:>18}  {shares[1]:>18}")
+    for name, record in lessons.tools.items():
+        if record.repeated:
+            print(
+                f"\nAfter no answer from {name}, your agent sent exactly the same call again "
+                f"{record.repeated:,} of {record.followed:,} times. If that tool acts twice, "
+                "this is already costing you."
+            )
+    if lessons.skipped:
+        print(f"\n{lessons.skipped:,} lines had no tool call and were left out.")
+    refused = sum(record.refused for record in lessons.tools.values())
+    if refused:
+        print(
+            f"\n{refused:,} calls were refused, such as for a wrong id. They don't count as "
+            "failures, because the pretend system refuses such calls by itself."
+        )
+    unseen = sorted(known - set(lessons.tools)) if known is not None else []
+    if unseen:
+        print(f"\nNot in the logs, so their settings stay as they are: {', '.join(unseen)}")
+    unknown = sorted(set(lessons.tools) - known) if known is not None else []
+    if unknown:
+        print(f"\nNot in {SETTINGS}, so not saved: {', '.join(unknown)}")
+    if known is not None and len(unknown) == len(lessons.tools):
+        raise UsageError(f"None of these tools are in {SETTINGS}.")
+    write_rates(lessons, arguments.logs, known, arguments.save)
+    print(
+        f"\nSaved {arguments.save}. To use it, put this under [job] in {SETTINGS}:\n\n"
+        f'  rates = "{arguments.save.as_posix()}"\n\n'
+        "These rates then replace every no_answer and error of the same tools."
+    )
+    return 0
+
+
+# Testing.
+
+
+def _project(arguments: argparse.Namespace) -> Project:
+    """Combine the settings file with the command line, which wins."""
+    name = arguments.world
+    if name is None and Path(SETTINGS).is_file():
+        name = SETTINGS
+    if name is None:
+        raise UsageError(
+            f"There is no {SETTINGS} here. Create one with: forkodds init\n"
+            "Or try a ready-made test for free: forkodds test refunds --ai pretend"
+        )
+    if name.endswith(".toml"):
+        project = read_project(Path(name))
+    else:
+        world = load_world(name)
+        project = Project(world, name=world.title)
+    given = vars(arguments)
+    chosen = {f.name: given[f.name] for f in fields(TestSettings) if given.get(f.name) is not None}
+    test = replace(project.test, **chosen)
+    if test.workers < 1:
+        raise UsageError("--workers must be at least 1")
+    try:
+        _ = test.plan
+    except ValueError as problem:
+        raise UsageError(str(problem)) from None
+    agent = project.agent
+    if arguments.ai or arguments.url:
+        agent = AgentSettings(target=arguments.ai or agent.target, folder=agent.folder)
+        project = replace(project, folder=Path() if arguments.ai else project.folder)
+    changes = {
+        key: given[key] for key in ("url", "effort", "temperature") if given[key] is not None
+    }
+    return replace(project, agent=replace(agent, **changes), test=test)
+
+
+def _instructions(arguments: argparse.Namespace) -> str | None:
+    if not arguments.instructions:
+        return None
+    if arguments.ai == PRETEND:
+        raise UsageError("The pretend AI follows fixed rules. It can't read instructions.")
+    if not arguments.instructions.is_file():
+        raise UsageError(f"There is no file {arguments.instructions}.")
+    return str(arguments.instructions.read_text(encoding="utf-8"))
+
+
+def _test(arguments: argparse.Namespace) -> int:
+    project = _project(arguments)
+    test = project.test
+    instructions = _instructions(arguments)
+    if arguments.ai == PRETEND and not isinstance(project.make_world(), RefundDesk):
+        raise UsageError("The pretend AI only knows this: forkodds test refunds --ai pretend")
+    if arguments.send:
+        from forkodds.team.client import check_access
+
+        check_access(project)  # Now, and not after an hour of testing.
+    before, not_compared = None, ""
+    if arguments.compare_with:
+        before, not_compared = _find_before(arguments.compare_with, project)
+    saved, others = _saved_failures(arguments.world, project.make_world().title)
+    with open_agent(project, instructions) as process:
+        limited = process.max_cost < math.inf or process.model.unit != "tokens"
+        if not limited:
+            print("Warning: no spending limit is set.", file=sys.stderr, flush=True)
+        rechecks = []
+        example = process.example
+        for failure in [f for f in others if f.facts and not example.missing(f.luck)]:
+            # The same cases under the same rules: the job only got a new name.
+            if dict(failure.facts) == example.facts(failure.luck):
+                others.remove(failure)
+                saved.append(failure)
+        if saved:
+            print(f"Checking {len(saved)} saved failures", file=sys.stderr, flush=True)
+            rechecks = check_again(process, saved, test.failure_runs, test.seed, test.workers)
+        report = study(process, test.plan, test.seed, test.workers, _show_progress)
+    report.rechecks = rechecks
+    if others:
+        names = ", ".join(sorted({f"“{failure.world}”" for failure in others}))
+        report.remarks.append(
+            f"Not checked: saved failures from {names} ({len(others)}). If this is the "
+            f'same project under a new name, change "world" in the files in {FAILURES} to '
+            f"“{report.world}”."
+        )
+    if not_compared:
+        report.remarks.append(not_compared)
+    if not limited:
+        report.remarks.append(
+            "This test had no spending limit. Set max_tokens, or prices and max_dollars."
+        )
+    report.runs_a_day = test.runs_a_day
+    place = ci.where_am_i()
+    if arguments.send and not place["branch"]:
+        report.remarks.append(
+            "This result was sent without a branch name, so --compare-with can't find it later. "
+            "Set FORKODDS_BRANCH."
+        )
+    print(file=sys.stderr)
+    comparison = compare(before, report.as_dict()) if before else None
+
+    page = _save_report(report, arguments.report)
+    link = ""
+    if arguments.send:
+        from forkodds.team.client import send
+
+        link = send(project, report, place)
+    if arguments.junit:
+        ci.write_junit(report, comparison, arguments.junit, not_compared)
+    markdown = ci.as_markdown(report, comparison, link)
+    if arguments.markdown:
+        arguments.markdown.write_text(markdown, encoding="utf-8")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as shown:
+            shown.write(markdown)
+    _print_result(report, comparison)
+    print(f"\nCost: {money(report.spent, report.unit)}\nFull report: {page.resolve()}")
+    if link:
+        print(f"On the dashboard: {link}")
+    if comparison and comparison.change == "worse":
+        return EXIT_CODES["fail"]
+    # Whatever limit was set, a test of an agent that doesn't work has not been a test.
+    return MISTAKE if report.did_nothing else EXIT_CODES[report.verdict]
+
+
+def _saved_failures(world: str | None, title: str) -> tuple[list[SavedFailure], list[SavedFailure]]:
+    """Those for this world, and any others. They are next to the settings, or in this folder."""
+    folders = {(folder / FAILURES).resolve() for folder in (Path(world or "").parent, Path())}
+    found = [failure for folder in sorted(folders) for failure in load_failures(folder)]
+    ours = [failure for failure in found if failure.world == title]
+    return ours, [failure for failure in found if failure.world != title]
+
+
+def _save_report(report: Report, wanted: Path | None) -> Path:
+    stem = re.sub(r"\W+", "-", f"{report.world}-{report.model}").strip("-").lower()
+    default = Path("forkodds-reports") / f"{stem}-{time.strftime('%Y%m%d-%H%M%S')}.html"
+    page = wanted or default
+    if page.suffix.lower() not in (".html", ".htm"):
+        page = page.with_suffix(".html") if page.suffix == ".json" else Path(f"{page}.html")
+    write(report, page)
+    report.save(page.with_suffix(".json"))
+    return page
+
+
+def _print_result(report: Report, comparison: Comparison | None) -> None:
+    print(f"\n{headline(report)}\n{summary(report)}")
+    for recheck in report.rechecks:
+        print(f"Saved failure {recheck.name}: {recheck.text}")
+    judged = verdict(report)
+    if judged:
+        print(judged)
+    if comparison:
+        print(f"{comparison.headline}. {' '.join(comparison.reasons)}")
+        if not comparison.same_setup:
+            print("Note: The test itself also changed, so part of the difference may be from that.")
+    for remark in report.remarks:
+        print(f"Note: {remark}")
+
+
+def _find_before(wanted: str, project: Project) -> tuple[Mapping[str, Any] | None, str]:
+    """The earlier report, or why there is none."""
+    if wanted.endswith(".json"):
+        return _read_report(Path(wanted)), ""
+    from forkodds.team.client import latest
+
+    found, branches = latest(project, wanted)
+    if found is not None:
+        return found, ""
+    if meant := get_close_matches(wanted, branches, 1):
+        raise UsageError(f"The dashboard has no results from {wanted}. Did you mean {meant[0]}?")
+    has = f" It has: {', '.join(branches[:10])}." if branches else ""
+    return None, (
+        f"Not compared: the dashboard has nothing from {wanted} for “{project.name}” yet.{has}"
+    )
+
+
+def _read_report(path: Path) -> dict[str, Any]:
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        raise UsageError(f"There is no report at {path}.") from None
+    except ValueError:
+        raise UsageError(f"{path} is not a report. Use the .json file next to it.") from None
+    if not isinstance(found, dict) or "odds" not in found:
+        raise UsageError(f"{path} is not a ForkOdds report.")
+    return found
+
+
+def _show_progress(progress: Progress) -> None:
+    live = sys.stderr.isatty()
+    if not live and progress.done > 1:
+        return  # One line for each step is enough in a log file.
+    name = {
+        "ordinary": "Ordinary runs",
+        "looking": "Finding the risky moments",
+        "forking": "Forking",
+    }[progress.step]
+    if not live:
+        print(name, file=sys.stderr, flush=True)
+        return
+    of = f" of at most {progress.total:,}" if progress.total else ""
+    print(f"\r{name}: {progress.done:,}{of}".ljust(60), end="", file=sys.stderr, flush=True)
+
+
+# After a test.
+
+
+def _save(arguments: argparse.Namespace) -> int:
+    saved = save_failures(_read_report(arguments.report), arguments.folder)
+    if not saved:
+        print("Every disaster in this report was already saved.")
+        return 0
+    for path in saved:
+        print(f"Saved {path}")
+    print("\nforkodds test now checks this every time. Keep the folder with your code.")
+    return 0
+
+
+def _compare(arguments: argparse.Namespace) -> int:
+    before, after = _read_report(arguments.before), _read_report(arguments.after)
+    if before["world"] != after["world"]:
+        print(f"Note: These test different jobs: “{before['world']}” and “{after['world']}”.")
+    result = compare(before, after)
+    print("\n".join([f"{result.headline}.", *result.reasons]))
+    if not result.same_setup:
+        print("Note: The test itself also changed, so part of the difference may be from that.")
+    return EXIT_CODES["fail"] if result.change == "worse" else 0
+
+
+def _serve(arguments: argparse.Namespace) -> int:
+    from forkodds.server import serve
+
+    worlds: dict[str, type[World]] = READY_MADE
+    if arguments.world:
+        if arguments.world.endswith(".toml"):
+            raise UsageError("This page can't test a settings file. Use: forkodds test")
+        world = load_world(arguments.world)
+        worlds = {re.sub(r"\W+", "-", world.title).strip("-").lower() or "world": world}
+    if arguments.ai == PRETEND:
+        if arguments.world and not issubclass(world, RefundDesk):
+            raise UsageError("The pretend AI only knows the refund desk.")
+        worlds = {"refunds": RefundDesk}  # The one job it has learned.
+    arguments.world = arguments.world or "refunds"
+    project = _project(arguments)
+    with open_agent(project) as process:
+        try:
+            serve(
+                process.model,
+                process.max_cost,
+                arguments.port,
+                project.test.workers,
+                arguments.reports,
+                worlds,
+            )
+        except OSError as problem:
+            raise UsageError(
+                f"Port {arguments.port} can't be used ({problem.strerror}). Try another --port."
+            ) from None
+    return 0
+
+
+def _team(arguments: argparse.Namespace) -> int:
+    try:
+        from forkodds.team.server import run
+    except ImportError:
+        raise UsageError(
+            'The dashboard needs more parts. In the ForkOdds folder: pip install ".[team]"'
+        ) from None
+
+    if arguments.restore:
+        return _restore_team(arguments)
+    if arguments.back_up or arguments.new_link:
+        return _manage_team(arguments)
+    run(arguments.data, arguments.host, arguments.port, arguments.https)
+    return 0
+
+
+def _restore_team(arguments: argparse.Namespace) -> int:
+    from forkodds.team.store import Refused, Store
+
+    try:
+        kept = Store.restore_from(arguments.restore, arguments.data)
+    except Refused as problem:
+        raise UsageError(str(problem)) from None
+    print(f"Put {arguments.restore} back.")
+    if kept:
+        print(f"What was there before is now in {kept}.")
+    return 0
+
+
+def _manage_team(arguments: argparse.Namespace) -> int:
+    from forkodds.team.store import Store
+
+    if not (arguments.data / "forkodds.db").exists():
+        raise UsageError(
+            f"There is no dashboard in {arguments.data.resolve()}. Add --data and its folder."
+        )
+    store = Store(arguments.data)
+    try:
+        if arguments.back_up:
+            if arguments.back_up.exists():
+                raise UsageError(f"{arguments.back_up} already exists.")
+            arguments.back_up.parent.mkdir(parents=True, exist_ok=True)
+            store.back_up(arguments.back_up)
+            print(f"Saved {arguments.back_up}")
+        if arguments.new_link:
+            wanted = arguments.new_link.strip().lower()
+            person = next((p for p in store.people() if p.email.lower() == wanted), None)
+            if person is None:
+                raise UsageError(f"{arguments.new_link} isn't in the team.")
+            code = store.reset(person.id, "somebody at the server")
+            print(f"Open the dashboard with this at the end of its address:\n\n  /#/join/{code}")
+    finally:
+        store.close()
+    return 0
+
+
+def _validate(arguments: argparse.Namespace) -> int:
+    from forkodds.comparison import print_comparison
+
+    if arguments.repeats < 2:
+        raise UsageError("--repeats must be at least 2, or there is no error range")
+    print_comparison(arguments.repeats, arguments.seed, arguments.workers)
+    return 0

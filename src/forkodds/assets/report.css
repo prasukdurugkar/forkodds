@@ -1,0 +1,70 @@
+:root {
+  --plate: #d5ded9; --paper: #eaefec; --ink: #14262b; --quiet: #4a6067;
+  --calm: #b4c6bf; --loss: #b3123c; --some: #d9899c; --odd: #c9b26a; --safe: #0c6650;
+  font: 100%/1.55 "Archivo", system-ui, sans-serif; color: var(--ink); background: var(--paper);
+}
+* { box-sizing: border-box; }
+body, h1, h2, h3, p, ol, ul, dl, dd, figure, pre { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+main { max-width: 62rem; margin: 0 auto; padding: 1.75rem clamp(1rem, 4vw, 3rem) 4rem; }
+.brand { font-weight: 700; font-stretch: 118%; }
+h1 {
+  max-width: 22ch; margin-top: 1.5rem; font-size: clamp(2.1rem, 5.5vw, 3.9rem); font-weight: 640;
+  font-stretch: 88%; line-height: 1.03; letter-spacing: -0.018em; text-wrap: balance;
+}
+h2 { font-size: 1.6rem; font-weight: 640; font-stretch: 90%; line-height: 1.2; }
+h3 { font-size: 1.1rem; font-weight: 640; }
+.lead { max-width: 58ch; margin-top: 1rem; font-size: 1.2rem; line-height: 1.45; }
+.verdict { display: inline-block; margin-top: 1.4rem; padding: 0.55rem 0.9rem; color: #fff; font-weight: 600; }
+.verdict.pass { background: var(--safe); }
+.verdict.fail { background: var(--loss); }
+.verdict.unsure { background: var(--quiet); }
+section { margin-top: 3.25rem; }
+section > p, .note { max-width: 66ch; margin-top: 0.5rem; }
+.note { color: var(--quiet); font-size: 0.95rem; }
+
+.squares { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 1.1rem; }
+.squares i { width: 1.05rem; height: 1.05rem; background: var(--calm); }
+.squares .problem, .key.problem::before { background: var(--odd); }
+.squares .loss, .key.loss::before { background: var(--some); }
+.squares .disaster, .key.disaster::before { background: var(--loss); }
+.keys { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin-top: 0.7rem; font-size: 0.95rem; }
+.key::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.45em; background: var(--calm); }
+.found { margin-top: 1rem; }
+.found li { display: grid; grid-template-columns: 7rem 1fr; gap: 1rem; padding: 0.45rem 0; border-top: 1px solid #c3d0ca; }
+.found b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.climb { margin-top: 1.2rem; }
+.climb li { display: grid; grid-template-columns: minmax(9rem, 15rem) 1fr; gap: 1rem; align-items: center; padding: 0.3rem 0; }
+.climb .bar { height: 1.5rem; min-width: 3px; background: var(--some); }
+.climb li:last-child .bar { background: var(--loss); }
+.climb .track { background: var(--plate); }
+.climb span { font-variant-numeric: tabular-nums; }
+
+details { margin-top: 0.9rem; background: #fff; }
+summary { padding: 0.9rem 1.2rem; font-weight: 640; cursor: pointer; }
+summary:hover { background: #f6f8f7; }
+summary:focus-visible { outline: 3px solid var(--loss); outline-offset: 2px; }
+.steps { padding: 0 1.2rem; }
+details details { margin: 0 1.2rem; border-top: 1px solid #e2e8e5; }
+details details summary { padding: 0.55rem 0; color: var(--quiet); font-weight: 400; }
+details details .steps { padding: 0 0 0.5rem; }
+.steps li { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); padding: 0.55rem 0; border-top: 1px solid #e2e8e5; }
+.steps .n { color: var(--quiet); font-variant-numeric: tabular-nums; }
+.steps .said { color: var(--quiet); font-style: italic; }
+.steps .saw { color: var(--quiet); overflow-wrap: anywhere; }
+.steps .truth { width: fit-content; margin-top: 0.3rem; padding: 0.15rem 0.6rem; background: #f8e6ea; color: #7d0b29; font-weight: 560; }
+.steps .harm { background: var(--loss); color: #fff; }
+.after { margin: 0 1.2rem; padding: 0.7rem 0 1.2rem; border-top: 1px solid #e2e8e5; }
+.skipped { color: var(--quiet); font-size: 0.95rem; }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem 2rem; margin-top: 1rem; }
+.facts dt { color: var(--quiet); font-size: 0.95rem; }
+.facts dd { font-weight: 600; }
+pre { margin-top: 0.8rem; padding: 1rem 1.2rem; background: var(--plate); font: inherit; white-space: pre-wrap; }
+.remarks { max-width: 66ch; margin-top: 1rem; padding-left: 1.1rem; list-style: disc; }
+@media (max-width: 36rem) {
+  .climb li { grid-template-columns: 1fr; gap: 0.15rem; }
+  .found li { grid-template-columns: 4.5rem 1fr; }
+}
+@media print { details { break-inside: avoid; } :root { background: #fff; } }

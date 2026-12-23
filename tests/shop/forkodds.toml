@@ -1,0 +1,59 @@
+[job]
+name = "Refunds"
+disaster = "₹900 is lost to wrong refunds"
+limit = 900
+money = "₹"
+tools = "tools.json"
+case_title = "item"
+
+[tools.get_order]
+does = "look_up"
+case = "order_id"
+shows = ["item", "paid", "damaged"]
+
+[tools.refund_order]
+does = "act"
+case = "order_id"
+amount = "amount"
+right = "refund"
+reference = "request_id"
+no_answer = 0.02
+error = 0.01
+after_no_answer = { done = 0.5, late = 0.3, lost = 0.2 }
+
+[tools.refund_status]
+does = "check"
+case = "order_id"
+right = "refund"
+
+[tools.close_ticket]
+does = "close"
+case = "order_id"
+
+[[cases]]
+id = "A1"
+item = "Milk"
+paid = 400
+damaged = true
+refund = 400
+
+[[cases]]
+id = "A2"
+item = "Bread"
+paid = 500
+damaged = true
+refund = 500
+
+[[cases]]
+id = "A3"
+item = "Eggs"
+paid = 300
+damaged = false
+refund = 0
+
+[[cases]]
+id = "A4"
+item = "Rice"
+paid = 600
+damaged = true
+refund = 600

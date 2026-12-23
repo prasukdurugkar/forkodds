@@ -1,0 +1,723 @@
+"""Tests an agent that runs by itself, without changing it.
+
+The agent is a separate program, so its memory can't be copied. ForkOdds records everything the
+agent is told: each reply from its AI and each result from its tools. To fork a run, it starts the
+agent again, gives it the same answers up to the moment of the fork, and new ones after that.
+
+This works if the same answers always make the agent ask the same questions. That is checked at
+every step of every replay, and the test stops with an explanation if it isn't true.
+"""
+
+import json
+import math
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any, Literal, Protocol
+
+import httpx
+
+from forkodds.agent import AgentProcess, BudgetReached, ModelFailed, Run, Stopped
+from forkodds.gateway import (
+    AiRequest,
+    Api,
+    Arrival,
+    End,
+    Gateway,
+    Session,
+    ToolAnswer,
+    ToolRequest,
+)
+from forkodds.randomness import Source
+from forkodds.watch import Arrived, Asked, Watch, calls_in, runs_tools_itself
+from forkodds.world import CannotFork, World, WorldError, describe
+
+CLAUDE_KEY = "FORKODDS_CLAUDE_KEY"
+SERVER_KEY = "FORKODDS_SERVER_KEY"
+STAND_IN = "forkodds"
+"""Given to an agent that has no key of its own, and swapped for the real one on the way out."""
+
+
+RETRY_AFTER = (1.0, 5.0, 30.0)
+"""Seconds to wait before an agent that broke down during a replay is started again."""
+OWN_SECRETS = (
+    CLAUDE_KEY,
+    SERVER_KEY,
+    "FORKODDS_TEAM_TOKEN",
+    "FORKODDS_WEBHOOK_SECRET",
+)
+"""Never handed to the agent."""
+
+
+# Starting the agent.
+
+
+@dataclass(frozen=True)
+class Connection:
+    """What an agent needs to know about one run."""
+
+    task: str
+    url: str
+
+    @property
+    def openai_url(self) -> str:
+        return f"{self.url}/v1"
+
+    @property
+    def anthropic_url(self) -> str:
+        return self.url
+
+    @property
+    def tools_url(self) -> str:
+        return f"{self.url}/tools"
+
+    @property
+    def api_url(self) -> str:
+        return f"{self.url}/api"
+
+    @property
+    def mcp_url(self) -> str:
+        return f"{self.url}/mcp"
+
+    def as_dict(self) -> dict[str, str]:
+        names = ("task", "openai_url", "anthropic_url", "tools_url", "api_url", "mcp_url")
+        return {name: getattr(self, name) for name in names}
+
+
+class Launcher(Protocol):
+    """Starts one copy of the agent. It must call ``session.end`` when the agent is finished."""
+
+    name: str
+
+    def launch(self, connection: Connection, session: Session) -> None: ...
+
+
+class CommandAgent:
+    """An agent that is started with a command, once for each run."""
+
+    def __init__(self, command: Sequence[str], folder: Path, settings: Mapping[str, str]) -> None:
+        self.name = Path(command[1] if len(command) > 1 else command[0]).name
+        self._command = list(command)
+        self._folder = folder
+        self._settings = dict(settings)
+
+    def launch(self, connection: Connection, session: Session) -> None:
+        environment = {k: v for k, v in os.environ.items() if k not in OWN_SECRETS}
+        environment.setdefault("OPENAI_API_KEY", STAND_IN)
+        environment.setdefault("ANTHROPIC_API_KEY", STAND_IN)
+        environment |= {
+            "OPENAI_BASE_URL": connection.openai_url,
+            "ANTHROPIC_BASE_URL": connection.anthropic_url,
+            "FORKODDS_TASK": connection.task,
+            "FORKODDS_TOOLS_URL": connection.tools_url,
+            "FORKODDS_API_URL": connection.api_url,
+            "FORKODDS_MCP_URL": connection.mcp_url,
+            "PYTHONUTF8": "1",
+        }
+        for name, value in self._settings.items():
+            environment[name] = fill(value, connection)
+        command = [fill(part, connection) for part in self._command]
+        if command[0] == "python":
+            command[0] = find_python()
+        errors = tempfile.TemporaryFile()  # noqa: SIM115 (closed by the thread below)
+        try:
+            program = subprocess.Popen(
+                command,
+                cwd=self._folder,
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=errors,
+                start_new_session=os.name != "nt",
+            )
+        except OSError as problem:
+            errors.close()
+            raise WorldError(f"Your agent could not be started: {problem}") from None
+        session.on_close = lambda: _stop_program(program)
+
+        def follow() -> None:
+            with errors:
+                try:
+                    program.communicate(connection.task.encode())
+                except OSError:
+                    program.wait()  # It ended without reading the task.
+                errors.seek(0)
+                lines = errors.read()[-20_000:].decode(errors="replace").strip().splitlines()
+            crashed = f"It ended with code {program.returncode}." if program.returncode else ""
+            if crashed and lines:
+                crashed = lines[-1]
+            if crashed.startswith(("ModuleNotFoundError", "ImportError")):
+                crashed += (
+                    f" (It ran with {command[0]}. If your packages are somewhere else, put the "
+                    "full path of that Python into start.)"
+                )
+            session.end(crashed)
+
+        threading.Thread(target=follow, daemon=True).start()
+
+
+def find_python() -> str:
+    """The Python that has the agent's packages.
+
+    That is the one of the active environment, or else the one that runs ForkOdds.
+    """
+    if chosen := os.environ.get("FORKODDS_PYTHON"):
+        return chosen
+    if os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"):
+        return shutil.which("python") or sys.executable
+    return sys.executable
+
+
+def _stop_program(program: "subprocess.Popen[bytes]") -> None:
+    """Stop the agent and anything it started."""
+    if program.poll() is not None:
+        return
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(program.pid)], capture_output=True)
+    else:
+        os.killpg(program.pid, signal.SIGKILL)
+
+
+class WebhookAgent:
+    """An agent that is already running, and starts one run for each request it gets."""
+
+    def __init__(self, url: str, secret: str | None = None) -> None:
+        self.name = url
+        headers = {"Authorization": f"Bearer {secret}"} if secret else {}
+        self._http = httpx.Client(headers=headers, timeout=None)
+
+    def launch(self, connection: Connection, session: Session) -> None:
+        def call() -> None:
+            try:
+                response = self._http.post(self.name, json=connection.as_dict())
+            except httpx.TransportError as problem:
+                session.end(f"No answer from {self.name}: {problem}")
+                return
+            failed = response.status_code >= 400
+            session.end(f"It answered with status {response.status_code}." if failed else "")
+
+        threading.Thread(target=call, daemon=True).start()
+
+
+class FunctionAgent:
+    """An agent that is a Python function. It is called once for each run, in its own thread."""
+
+    def __init__(self, name: str, function: Callable[[Connection], object]) -> None:
+        self.name = name
+        self._function = function
+
+    def launch(self, connection: Connection, session: Session) -> None:
+        def call() -> None:
+            try:
+                self._function(connection)
+            except Exception as problem:
+                session.end(describe(problem))
+            else:
+                session.end()
+
+        threading.Thread(target=call, daemon=True).start()
+
+
+def fill(text: str, connection: Connection) -> str:
+    """Put the addresses of a run into a setting that names them, such as {api_url}."""
+    for name, value in connection.as_dict().items():
+        text = text.replace("{" + name + "}", value)
+    return text
+
+
+# Sending AI requests on.
+
+
+class Upstream(Protocol):
+    """Where the agent's AI requests really go."""
+
+    @property
+    def unit(self) -> Literal["$", "tokens", "replies"]: ...
+
+    def send(self, request: AiRequest, seed: int) -> tuple[dict[str, Any], float]:
+        """Return the reply and what it cost."""
+        ...
+
+
+@dataclass(frozen=True)
+class Prices:
+    """US dollars per million tokens."""
+
+    read: float
+    write: float
+    cached: float | None = None
+
+    def of(self, usage: Mapping[str, Any]) -> float:
+        """Understands the token counts of every API. Storing in a cache costs 25% extra."""
+        cached_price = self.read if self.cached is None else self.cached
+        stored = usage.get("cache_creation_input_tokens") or 0
+        if "prompt_tokens" in usage:  # Here the total includes what was cached.
+            cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+            fresh, written = usage["prompt_tokens"] - cached, usage.get("completion_tokens", 0)
+        elif "input_tokens_details" in usage:  # The same, in the Responses API.
+            cached = (usage["input_tokens_details"] or {}).get("cached_tokens") or 0
+            fresh, written = usage["input_tokens"] - cached, usage.get("output_tokens", 0)
+        else:
+            cached = usage.get("cache_read_input_tokens") or 0
+            fresh, written = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
+        dollars: float = (
+            (fresh + 1.25 * stored) * self.read + cached * cached_price + written * self.write
+        )
+        return dollars / 1e6
+
+
+class HttpUpstream:
+    """Sends each request on to the real AI, unchanged except for how the reply is sent."""
+
+    def __init__(
+        self,
+        openai_url: str = "https://api.openai.com/v1",
+        anthropic_url: str = "https://api.anthropic.com",
+        prices: Prices | None = None,
+        attempts: int = 5,
+    ) -> None:
+        self._urls: dict[Api, str] = {
+            "openai": f"{openai_url.rstrip('/')}/chat/completions",
+            "responses": f"{openai_url.rstrip('/')}/responses",
+            "anthropic": f"{anthropic_url.rstrip('/')}/v1/messages",
+        }
+        self._prices = prices
+        self._attempts = attempts
+        self._http = httpx.Client(timeout=600)
+
+    @property
+    def unit(self) -> Literal["$", "tokens", "replies"]:
+        return "$" if self._prices else "tokens"
+
+    def send(self, request: AiRequest, seed: int) -> tuple[dict[str, Any], float]:
+        body = {k: v for k, v in request.body.items() if k not in ("stream", "stream_options")}
+        url = self._urls[request.api] + (f"?{request.query}" if request.query else "")
+        reply = self._post(url, body, _headers(request))
+        usage = reply.get("usage") or {}
+        if self._prices:
+            return reply, self._prices.of(usage)
+        return reply, float(sum(v for k, v in usage.items() if k in TOKEN_COUNTS and v))
+
+    def _post(self, url: str, body: Mapping[str, Any], headers: Mapping[str, str]) -> Any:
+        for attempt in range(1, self._attempts + 1):
+            try:
+                response = self._http.post(url, json=body, headers=headers)
+            except httpx.TransportError as problem:
+                if attempt == self._attempts:
+                    raise ConnectionError(f"no answer from {url}") from problem
+            else:
+                busy = response.status_code == 429 or response.status_code >= 500
+                if response.is_success:
+                    return response.json()
+                if not busy or attempt == self._attempts:
+                    raise ConnectionError(
+                        f"the AI refused the request ({response.status_code}): "
+                        f"{response.text[:300]}"
+                    )
+            time.sleep(2 ** (attempt - 1))
+        raise AssertionError("unreachable")
+
+
+TOKEN_COUNTS = {
+    "prompt_tokens",
+    "completion_tokens",
+    "input_tokens",
+    "output_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+}
+
+
+def _headers(request: AiRequest) -> dict[str, str]:
+    """Use the key that ForkOdds was given, or else whatever the agent sent."""
+    kept = {k: v for k, v in request.headers.items() if k.startswith("anthropic-")}
+    if request.api == "anthropic":
+        kept.setdefault("anthropic-version", "2023-06-01")
+        if key := os.environ.get(CLAUDE_KEY):
+            return kept | {"x-api-key": key}
+    elif key := os.environ.get(SERVER_KEY):
+        return kept | {"authorization": f"Bearer {key}"}
+    own = {k: v for k, v in request.headers.items() if k in ("x-api-key", "authorization")}
+    return kept | {k: v for k, v in own.items() if v.removeprefix("Bearer ") != STAND_IN}
+
+
+# Running and forking.
+
+
+@dataclass(frozen=True)
+class AiTurn:
+    asked: str
+    reply: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolTurn:
+    name: str
+    arguments: Any
+    answer: ToolAnswer
+
+
+@dataclass
+class LiveRun(Run):
+    tape: tuple[AiTurn | ToolTurn, ...] = ()
+    """Everything the agent has been told, in order."""
+    pending: AiRequest | None = None
+    """The AI request that is waiting for its reply. Runs are always forked at this point."""
+    session: Session | None = None
+    waiting: Arrival | None = None
+    renamed: Mapping[str, Any] = field(default_factory=dict)
+    """Each id that this copy of the agent used, with what it was in the recording."""
+
+
+@dataclass(frozen=True)
+class _Tested:
+    """What reports say about an agent whose AI is its own business."""
+
+    name: str
+    unit: Literal["$", "tokens", "replies"]
+
+
+class LiveProcess(AgentProcess):
+    """One step is one reply from the AI, and what the agent does until it asks for the next."""
+
+    def __init__(
+        self,
+        make_world: Callable[[], World],
+        launcher: Launcher,
+        upstream: Upstream,
+        gateway: Gateway,
+        name: str = "",
+        max_turns: int = 80,
+        max_cost: float = math.inf,
+        patience: float = 120,
+        own_tools: Sequence[str] = (),
+        own_answers: Sequence[str] = (),
+    ) -> None:
+        """An agent that does nothing for ``patience`` seconds counts as stuck.
+
+        ``own_tools`` are tools that the agent answers itself, so their calls never arrive here.
+        ``own_answers`` are parts of what it says when it refuses a call itself.
+        """
+        tested = _Tested(name or launcher.name, upstream.unit)
+        super().__init__(make_world, tested, max_turns=max_turns, max_cost=max_cost)  # type: ignore[arg-type]
+        self._launcher = launcher
+        self._upstream = upstream
+        self._gateway = gateway
+        self._patience = patience
+        world = self.example
+        self.watch = Watch(world.tools(), world.acts(), own_tools, own_answers)
+        self._worked = False
+        """At least one run has reached its AI, so a silent agent is no longer a setup mistake."""
+
+    def start(self, source: Source, luck: Mapping[str, int] | None = None) -> LiveRun:
+        state = LiveRun(self._new_world(luck), [])
+        state.session = self._launch(state)
+        try:
+            self._follow(state, source, "", ())
+        except BaseException:
+            self.release(state)
+            raise
+        if state.pending is None and not self._worked:
+            why = state.stopped or "It finished at once."
+            self.release(state)
+            raise WorldError(f"Your agent never asked its AI for anything. {self._silent(why)}")
+        self._worked = True
+        return state
+
+    def _silent(self, why: str) -> str:
+        """What to do about an agent whose AI requests never came."""
+        places = "OPENAI_BASE_URL or ANTHROPIC_BASE_URL"
+        if isinstance(self._launcher, WebhookAgent):
+            places = "openai_url or anthropic_url in the request"
+            if "No answer" in why:
+                return f"{why} Is your agent running, and is that its address?"
+            if "with status" not in why:
+                why = (
+                    "It answered the webhook before that. ForkOdds takes the answer as the end of "
+                    "the run, so your agent should only answer when its work is done."
+                )
+        return (
+            f"{why} Check that it reads its AI address from {places}, or see docs/AGENTS.md. If it "
+            "did its work anyway, its AI and tools were somewhere else, and IT MAY HAVE CHANGED "
+            "YOUR REAL SYSTEM."
+        )
+
+    def done(self, state: Run) -> bool:
+        """A whole agent ends when it ends, even if the world thinks that the work is done."""
+        return state.stopped is not None or state.said_done
+
+    def fork(self, state: Run) -> LiveRun:
+        assert isinstance(state, LiveRun)
+        return replace(
+            state, world=state.world.fork(), events=list(state.events), session=None, waiting=None
+        )
+
+    def release(self, state: Run) -> None:
+        """Stop this copy of the agent. The recording is kept, so the run can still be forked."""
+        assert isinstance(state, LiveRun)
+        if state.session:
+            state.session.close()
+            self._gateway.forget(state.session)
+            state.session = state.waiting = None
+
+    def rehearse(self, state: Run) -> None:
+        """Play a finished run again up to its last AI request, which costs nothing.
+
+        Otherwise the test would only find out that it can't fork once it needs to.
+        """
+        assert isinstance(state, LiveRun)
+        last = max((i for i, turn in enumerate(state.tape) if isinstance(turn, AiTurn)), default=-1)
+        if last < 0:
+            return
+        turn = state.tape[last]
+        assert isinstance(turn, AiTurn)
+        copy = replace(self.fork(state), tape=state.tape[:last])
+        copy.session = self._launch(copy)
+        try:
+            self._replay(copy, copy.session, turn.asked)
+        finally:
+            self.release(copy)
+
+    def step(self, state: Run, source: Source) -> float:
+        assert isinstance(state, LiveRun)
+        if self._stopped:
+            raise Stopped
+        if self.spent >= self.max_cost:
+            raise BudgetReached
+        if state.session is None:
+            assert state.pending
+            self._bring_back(state, state.pending.content)
+        assert state.pending
+        assert state.waiting
+        if runs_tools_itself(state.pending):
+            raise WorldError(
+                "Your agent lets its AI's provider call an MCP server directly. Those calls would "
+                "go to your real system and never come to ForkOdds, so the test was stopped "
+                "before the first one. For the test, let your agent call its tools itself."
+            )
+        seed = source.seed()
+        try:
+            reply, cost = self._upstream.send(state.pending, seed)
+        except Exception as problem:
+            raise ModelFailed(describe(problem)) from problem
+        self._pay(cost)
+        state.turns += 1
+        state.tape += (AiTurn(state.pending.content, reply),)
+        waiting, state.pending, state.waiting = state.waiting, None, None
+        waiting.answer(reply)
+        self._follow(state, source, _text_of(reply), calls_in(reply))
+        if state.turns >= self.max_turns and not self.done(state):
+            self._break_off(state, f"It was still going after {self.max_turns} replies.")
+        return cost
+
+    def _launch(self, state: LiveRun) -> Session:
+        session = self._gateway.open(state.world.tools())
+        try:
+            self._launcher.launch(Connection(state.world.task, self._gateway.url(session)), session)
+        except BaseException:
+            self._gateway.forget(session)
+            raise
+        return session
+
+    def _next(self, session: Session) -> Arrival | None:
+        """Wait for the agent, but not after somebody has stopped the test."""
+        deadline = time.monotonic() + self._patience
+        while time.monotonic() < deadline:
+            if self._stopped:
+                raise Stopped
+            arrival = session.next(min(1.0, self._patience))
+            if arrival:
+                return arrival
+        return None
+
+    def _follow(self, state: LiveRun, source: Source, said: str, asked: Sequence[Asked]) -> None:
+        """Answer tool calls until the agent asks its AI again, or ends.
+
+        ``asked`` are the tool calls that the AI has just made.
+        """
+        assert state.session
+        world = state.world
+        arrived: list[Arrived] = []
+        earlier = {turn.answer.output for turn in state.tape if isinstance(turn, ToolTurn)}
+        while True:
+            arrival = self._next(state.session)
+            if arrival is None:
+                self._break_off(state, f"The agent did nothing for {self._patience:g} seconds.")
+                self.watch.turn(asked, arrived, None, earlier, state.stopped or "")
+                break
+            request = arrival.request
+            if isinstance(request, AiRequest):
+                self.watch.turn(asked, arrived, request, earlier)
+                state.pending, state.waiting = request, arrival
+                break
+            if isinstance(request, End):
+                if request.problem:
+                    self._break_off(state, f"The agent crashed: {request.problem[:300]}")
+                else:
+                    state.said_done = True
+                self.watch.turn(asked, arrived, None, earlier, state.stopped or "")
+                self.watch.ended(bool(world.problems()))
+                break
+            random_id = world.reference_of(request.name)
+            arguments = _with_old_id(random_id, request.arguments, state.renamed)
+            output, notes = world.call(request.name, arguments, source)
+            state.events.append(self._event(state, said, request.name, arguments, output, notes))
+            said = ""
+            answer = ToolAnswer(output, world.outcome)
+            arrived.append(Arrived(request.name, world.outcome in ("no_answer", "error"), output))
+            state.tape += (ToolTurn(request.name, arguments, answer),)
+            arrival.answer(answer)
+        if said:
+            state.events.append(self._event(state, said, "", {}, "", ()))
+
+    def _bring_back(self, state: LiveRun, asked: str) -> None:
+        """Start the agent again and replay the run. A copy that breaks down gets a new chance.
+
+        That happens when a computer is busy, and one bad moment shouldn't end a long test.
+        """
+        for pause in (*RETRY_AFTER, None):
+            state.session = self._launch(state)
+            try:
+                self._replay(state, state.session, asked)
+                return
+            except _BrokeDown:
+                self.release(state)
+                if pause is None:
+                    raise
+                time.sleep(pause)
+
+    def _replay(self, state: LiveRun, session: Session, asked: str) -> None:
+        """Bring a new copy of the agent to where this run was, by giving it the same answers."""
+        left = list(state.tape)
+        state.renamed = {}
+        while True:
+            arrival = self._next(session)
+            request = arrival.request if arrival else None
+            if arrival is None or request is None:
+                raise _BrokeDown(f"A copy of it did nothing for {self._patience:g} seconds.")
+            if isinstance(request, End):
+                raise _BrokeDown(f"A copy of it ended early. {request.problem}".strip())
+            if isinstance(request, ToolRequest):
+                # Tools that were called at the same time may arrive in any order.
+                random_id = state.world.reference_of(request.name)
+                given = _with_old_id(random_id, request.arguments, state.renamed)
+                match = _find(request.name, random_id, given, _until_ai(left), state.renamed)
+                if match is None:
+                    text = json.dumps(request.arguments, ensure_ascii=False)
+                    raise _changed(f"This time it also called {request.name} with {text[:300]}.")
+                turn = left.pop(match)
+                assert isinstance(turn, ToolTurn)
+                new, old = _id(random_id, request.arguments), _id(random_id, turn.arguments)
+                if new is not None:
+                    state.renamed = {**state.renamed, _exact(new): old}
+                arrival.answer(turn.answer)
+                continue
+            skipped = _until_ai(left)
+            if skipped:
+                raise _changed(f"This time it did not call {skipped[0].name}.")
+            if not left:
+                _compare(asked, request.content)
+                state.waiting = arrival
+                return
+            turn = left.pop(0)
+            assert isinstance(turn, AiTurn)
+            _compare(turn.asked, request.content)
+            arrival.answer(turn.reply)
+
+
+def _id(key: str, arguments: Any) -> Any:
+    return arguments.get(key) if key and isinstance(arguments, Mapping) else None
+
+
+def _exact(value: Any) -> str:
+    """Tells 111 from "111", which a tool may do too."""
+    return json.dumps(value, sort_keys=True)
+
+
+def _with_old_id(key: str, arguments: Any, renamed: Mapping[str, Any]) -> Any:
+    """The arguments, with a random id replaced by what it was in the recording."""
+    value = _id(key, arguments)
+    if value is None or _exact(value) not in renamed:
+        return arguments
+    return {**arguments, key: renamed[_exact(value)]}
+
+
+def _find(
+    name: str, key: str, given: Any, turns: Sequence[ToolTurn], renamed: Mapping[str, Any]
+) -> int | None:
+    """Which recorded call this is: one with the same id, or else one whose id is new in both."""
+    wanted = _exact(given)
+    for index, turn in enumerate(turns):
+        if turn.name == name and _exact(turn.arguments) == wanted:
+            return index
+    value = _id(key, given)
+    if value is None or _exact(value) in renamed:
+        return None
+    used = {_exact(old) for old in renamed.values()}
+    if _exact(value) in used:
+        return None
+    for index, turn in enumerate(turns):
+        old = _id(key, turn.arguments)
+        new_in_both = turn.name == name and old is not None and _exact(old) not in used
+        if new_in_both and _exact({**turn.arguments, key: value}) == wanted:
+            return index
+    return None
+
+
+def _until_ai(turns: Sequence[AiTurn | ToolTurn]) -> list[ToolTurn]:
+    """The tool calls before the next AI reply."""
+    found: list[ToolTurn] = []
+    for turn in turns:
+        if isinstance(turn, AiTurn):
+            break
+        found.append(turn)
+    return found
+
+
+class _BrokeDown(CannotFork):
+    def __init__(self, why: str) -> None:
+        super().__init__(f"Your agent could not be brought back to an earlier moment. {why}")
+
+
+def _changed(why: str) -> WorldError:
+    return CannotFork(
+        "Your agent behaved differently when it was given the same answers again, so its runs "
+        f"can't be forked. {why} Common causes are the current time, random ids, and AI requests "
+        "sent at the same time. See docs/AGENTS.md, or use --repeats 0 to only count."
+    )
+
+
+def _compare(before: str, now: str) -> None:
+    if before == now:
+        return
+    at = next(
+        (i for i, (a, b) in enumerate(zip(before, now, strict=False)) if a != b),
+        min(len(before), len(now)),
+    )
+    start = max(0, at - 60)
+    raise _changed(
+        f"Its AI request changed. Before: …{before[start : at + 60]}… "
+        f"This time: …{now[start : at + 60]}…"
+    )
+
+
+def _text_of(reply: Mapping[str, Any]) -> str:
+    """What the AI wrote, apart from tool calls."""
+    if "choices" in reply:
+        content = (reply["choices"] or [{}])[0].get("message", {}).get("content")
+    elif "output" in reply:
+        content = [part for item in reply["output"] for part in item.get("content") or ()]
+    else:
+        content = reply.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    texts = (p.get("text", "") for p in content or () if p.get("type") in ("text", "output_text"))
+    return "".join(texts).strip()

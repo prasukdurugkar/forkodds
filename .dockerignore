@@ -1,0 +1,10 @@
+.venv
+runs
+models
+research_notes
+reports
+forkodds-reports
+forkodds-team
+web/node_modules
+src/forkodds/page
+**/__pycache__

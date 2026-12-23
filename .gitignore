@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+dist/
+node_modules/
+/runs/
+/models/
+.env
+.env.*
+# Settings of the editor used here
+/.claude/
+# Private planning material
+/research_notes/
+/reports/
+# Made by running ForkOdds
+forkodds-reports/
+forkodds-report.*
+forkodds-team/

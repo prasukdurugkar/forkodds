@@ -1,0 +1,6 @@
+[
+  {"type": "function", "function": {"name": "get_order", "description": "Look up an order.", "parameters": {"type": "object", "properties": {"order_id": {"type": "string"}}, "required": ["order_id"]}}},
+  {"type": "function", "function": {"name": "refund_order", "description": "Refund a customer.", "parameters": {"type": "object", "properties": {"order_id": {"type": "string"}, "amount": {"type": "number"}, "request_id": {"type": "string"}}, "required": ["order_id", "amount"]}}},
+  {"type": "function", "function": {"name": "refund_status", "description": "List refunds of an order.", "parameters": {"type": "object", "properties": {"order_id": {"type": "string"}}, "required": ["order_id"]}}},
+  {"type": "function", "function": {"name": "close_ticket", "description": "Close a ticket.", "parameters": {"type": "object", "properties": {"order_id": {"type": "string"}}, "required": ["order_id"]}}}
+]

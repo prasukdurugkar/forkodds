@@ -1,0 +1,59 @@
+name: ForkOdds
+description: Test how often an AI agent makes a rare, costly mistake, and stop changes that make it worse.
+inputs:
+  settings:
+    description: The settings file.
+    default: forkodds.toml
+  arguments:
+    description: More arguments for forkodds test, such as --runs 200.
+    default: ""
+  compare-with:
+    description: A branch on the team dashboard, or an earlier report (.json). Leave empty to not compare.
+    default: ""
+  send:
+    description: Send the result to the team dashboard. Needs FORKODDS_TEAM_URL and FORKODDS_TEAM_TOKEN.
+    default: "false"
+outputs:
+  report:
+    description: The folder with the report.
+    value: forkodds-reports
+runs:
+  using: composite
+  steps:
+    - name: Remember the Python that has the agent's packages
+      shell: bash
+      run: |
+        echo "FORKODDS_PYTHON=$(command -v python || command -v python3)" >> "$GITHUB_ENV"
+        echo "FORKODDS_PATH=$PATH" >> "$GITHUB_ENV"
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.13"
+    - name: Install ForkOdds
+      shell: bash
+      env:
+        SOURCE: ${{ github.action_path }}
+      run: |
+        python -m venv "$RUNNER_TEMP/forkodds"
+        "$RUNNER_TEMP/forkodds/bin/pip" install --quiet "$SOURCE[llm]"
+    - name: Test the agent
+      shell: bash
+      env:
+        SETTINGS: ${{ inputs.settings }}
+        ARGUMENTS: ${{ inputs.arguments }}
+        COMPARE_WITH: ${{ inputs.compare-with }}
+        SEND: ${{ inputs.send }}
+      run: |
+        options=(--junit forkodds-reports/junit.xml)
+        if [ -n "$COMPARE_WITH" ]; then options+=(--compare-with "$COMPARE_WITH"); fi
+        if [ "$SEND" = "true" ]; then options+=(--send); fi
+        export PATH="$FORKODDS_PATH"  # The agent finds the same programs as in earlier steps.
+        # Split into words on purpose, so that several arguments can be given.
+        # shellcheck disable=SC2086
+        "$RUNNER_TEMP/forkodds/bin/forkodds" test "$SETTINGS" "${options[@]}" $ARGUMENTS
+    - name: Keep the report
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: forkodds
+        path: forkodds-reports
+        if-no-files-found: ignore

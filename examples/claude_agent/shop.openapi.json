@@ -1,0 +1,39 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Shop", "version": "1" },
+  "paths": {
+    "/orders/{order_id}": {
+      "parameters": [
+        { "name": "order_id", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": { "operationId": "get_order", "summary": "Look up an order." }
+    },
+    "/orders/{order_id}/refunds": {
+      "parameters": [
+        { "name": "order_id", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": { "operationId": "refund_status", "summary": "List completed refunds." },
+      "post": {
+        "operationId": "refund_order",
+        "summary": "Send money back.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "amount": { "type": "number" } },
+                "required": ["amount"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders/{order_id}/close": {
+      "parameters": [
+        { "name": "order_id", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "post": { "operationId": "close_ticket", "summary": "Close the ticket." }
+    }
+  }
+}

@@ -1,0 +1,866 @@
+[
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": null
+  },
+  "chance": 0.09354346905369093
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 3
+  },
+  "chance": 0.04134812057600003
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 2
+  },
+  "chance": 0.0011744051200000011
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": null
+  },
+  "chance": 0.0636296700149757
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 3
+  },
+  "chance": 0.022186766336000013
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 2
+  },
+  "chance": 7.340032000000007e-05
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": null
+  },
+  "chance": 0.055847700744304625
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 3
+  },
+  "chance": 0.017272142397440002
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 2
+  },
+  "chance": 2.9360128000000015e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": null
+  },
+  "chance": 0.0049066538927254036
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 3
+  },
+  "chance": 0.002170663075840001
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 2
+  },
+  "chance": 0.00023488102400000022
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": null
+  },
+  "chance": 0.00015556074155667548
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 3
+  },
+  "chance": 6.505483264000003e-05
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 2
+  },
+  "chance": 3.6700160000000034e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": null
+  },
+  "chance": 4.392510900661059e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 3
+  },
+  "chance": 1.8071471882240005e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 2
+  },
+  "chance": 2.9360128000000017e-08
+ },
+ {
+  "rules": {
+   "onTimeout": "retry",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": null
+  },
+  "chance": 0.03023212672648611
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 3
+  },
+  "chance": 0.012986509557760007
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 2
+  },
+  "chance": 0.0006375342080000005
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": null
+  },
+  "chance": 0.012694169861237779
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 3
+  },
+  "chance": 0.004686673346560002
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 2
+  },
+  "chance": 3.355443200000003e-05
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": null
+  },
+  "chance": 0.009404803351885437
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 3
+  },
+  "chance": 0.003259580196847617
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 2
+  },
+  "chance": 1.2750684160000007e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": null
+  },
+  "chance": 0.0049066538927254036
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 3
+  },
+  "chance": 0.002170663075840001
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 2
+  },
+  "chance": 0.00023488102400000022
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": null
+  },
+  "chance": 0.00015556074155667548
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 3
+  },
+  "chance": 6.505483264000003e-05
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 2
+  },
+  "chance": 3.6700160000000034e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": null
+  },
+  "chance": 4.392510900661059e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 3
+  },
+  "chance": 1.8071471882240005e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 2
+  },
+  "chance": 2.9360128000000017e-08
+ },
+ {
+  "rules": {
+   "onTimeout": "check",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": null
+  },
+  "chance": 0.0049066538927254036
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 3
+  },
+  "chance": 0.002170663075840001
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 2
+  },
+  "chance": 0.00023488102400000022
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": null
+  },
+  "chance": 0.00015556074155667548
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 3
+  },
+  "chance": 6.505483264000003e-05
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 2
+  },
+  "chance": 3.6700160000000034e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": null
+  },
+  "chance": 4.392510900661059e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 3
+  },
+  "chance": 1.8071471882240005e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 2
+  },
+  "chance": 2.9360128000000017e-08
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": null
+  },
+  "chance": 0.0049066538927254036
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 3
+  },
+  "chance": 0.002170663075840001
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 2
+  },
+  "chance": 0.00023488102400000022
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": null
+  },
+  "chance": 0.00015556074155667548
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 3
+  },
+  "chance": 6.505483264000003e-05
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 2
+  },
+  "chance": 3.6700160000000034e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": null
+  },
+  "chance": 4.392510900661059e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 3
+  },
+  "chance": 1.8071471882240005e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 2
+  },
+  "chance": 2.9360128000000017e-08
+ },
+ {
+  "rules": {
+   "onTimeout": "wait",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": null
+  },
+  "chance": 0.004733725466473112
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 3
+  },
+  "chance": 0.0021424773529600013
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 2
+  },
+  "chance": 0.00023488102400000022
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.2,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": null
+  },
+  "chance": 0.00015195037074517618
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 3
+  },
+  "chance": 6.453185536000003e-05
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 2
+  },
+  "chance": 3.6700160000000034e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.05,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": null
+  },
+  "chance": 4.361478681380811e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 3
+  },
+  "chance": 1.8027872092160006e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 2
+  },
+  "chance": 2.9360128000000017e-08
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "new",
+   "ignores": 0.01,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": null
+  },
+  "chance": 0.004733725466473112
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 3
+  },
+  "chance": 0.0021424773529600013
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 2
+  },
+  "chance": 0.00023488102400000022
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.2,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": null
+  },
+  "chance": 0.00015195037074517618
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 3
+  },
+  "chance": 6.453185536000003e-05
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 2
+  },
+  "chance": 3.6700160000000034e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.05,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": null
+  },
+  "chance": 4.361478681380811e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 3
+  },
+  "chance": 1.8027872092160006e-06
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 2
+  },
+  "chance": 2.9360128000000017e-08
+ },
+ {
+  "rules": {
+   "onTimeout": "human",
+   "reference": "same",
+   "ignores": 0.01,
+   "stopAfter": 1
+  },
+  "chance": 0.0
+ }
+]

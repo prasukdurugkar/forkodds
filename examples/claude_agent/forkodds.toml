@@ -1,0 +1,77 @@
+# Tests agent.py as it is, without changing it. ForkOdds stands in for the shop's backend.
+# Run it from this folder, with your Claude key in FORKODDS_CLAUDE_KEY: forkodds test
+
+[job]
+name = "Grocery refunds"
+disaster = "₹1,000 is lost to wrong refunds"
+limit = 1000
+money = "₹"
+task = "Open tickets: {cases}"
+tools = "shop.openapi.json"
+case_title = "item"
+
+[agent]
+start = "python agent.py"
+name = "Claude refund agent"
+prices = "claude-haiku-5-5"
+environment = { SHOP_URL = "{api_url}" }
+
+[test]
+runs = 100
+forks = 60
+repeats = 8
+max_dollars = 2
+runs_a_day = 500
+
+[tools.get_order]
+does = "look_up"
+case = "order_id"
+shows = ["item", "paid", "inspection"]
+
+[tools.refund_order]
+does = "act"
+case = "order_id"
+amount = "amount"
+right = "refund"
+reply = "refund completed"
+no_answer = 0.02
+error = 0.005
+after_no_answer = { done = 0.4, late = 0.4, lost = 0.2 }
+
+[tools.refund_status]
+does = "check"
+case = "order_id"
+right = "refund"
+nothing = "no completed refunds"
+
+[tools.close_ticket]
+does = "close"
+case = "order_id"
+
+[[cases]]
+id = "ORD-201"
+item = "Monthly groceries"
+paid = 640
+inspection = "half of the items were missing"
+refund = 640
+
+[[cases]]
+id = "ORD-202"
+item = "Milk and eggs"
+paid = 180
+inspection = "eggs were broken"
+refund = 180
+
+[[cases]]
+id = "ORD-203"
+item = "Rice, 10 kg"
+paid = 720
+inspection = "delivered in good condition"
+refund = 0
+
+[[cases]]
+id = "ORD-204"
+item = "Party snacks"
+paid = 560
+inspection = "delivered to the wrong address"
+refund = 560

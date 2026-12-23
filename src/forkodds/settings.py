@@ -1,0 +1,112 @@
+"""Reads settings files, and explains every mistake in terms of the setting to change."""
+
+import tomllib
+from collections.abc import Mapping
+from difflib import get_close_matches
+from pathlib import Path
+from typing import Any
+
+from forkodds.world import WorldError
+
+_NOTHING = object()
+
+
+class Section:
+    """One table of a settings file. ``done`` reports settings that nothing has read."""
+
+    def __init__(self, file: Path, name: str, values: Mapping[str, Any]) -> None:
+        self.file = file
+        self.name = name
+        self._values = dict(values)
+        self._read: set[str] = set()
+
+    def __contains__(self, key: str) -> bool:
+        return key in self._values
+
+    def wrong(self, key: str, why: str) -> WorldError:
+        where = f"{self.name}.{key}" if self.name and key else self.name or key
+        return WorldError(f"{self.file.name}: {where} {why}")
+
+    def raw(self, key: str, default: Any = _NOTHING) -> Any:
+        self._read.add(key)
+        if key not in self._values:
+            if default is _NOTHING:
+                meant = get_close_matches(key, self._values.keys() - self._read)
+                hint = f". Is it what you wrote as {meant[0]}?" if meant else ""
+                raise self.wrong(key, f"is missing{hint}")
+            return default
+        return self._values[key]
+
+    def text(self, key: str, default: Any = _NOTHING) -> Any:
+        value = self.raw(key, default)
+        if value is not default and not isinstance(value, str):
+            raise self.wrong(key, "must be text in quotes")
+        return value
+
+    def number(self, key: str, default: Any = _NOTHING, low: float = 0, high: float = 1e15) -> Any:
+        value = self.raw(key, default)
+        if value is default:
+            return value
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise self.wrong(key, "must be a number")
+        if not low <= value <= high:
+            raise self.wrong(key, f"must be from {low:g} to {high:g}")
+        return value
+
+    def words(self, key: str, default: Any = _NOTHING) -> Any:
+        value = self.raw(key, default)
+        if value is default:
+            return value
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise self.wrong(key, 'must be a list of texts, such as ["a", "b"]')
+        return value
+
+    def choice(self, key: str, options: Mapping[str, str], default: Any = _NOTHING) -> Any:
+        value = self.raw(key, default)
+        if value is default:
+            return value
+        if value not in options:
+            known = ", ".join(f'"{name}" ({meaning})' for name, meaning in options.items())
+            raise self.wrong(key, f"must be one of: {known}")
+        return value
+
+    def section(self, key: str) -> "Section":
+        value = self.raw(key, {})
+        name = f"{self.name}.{key}" if self.name else key
+        if not isinstance(value, Mapping):
+            raise self.wrong(key, f"must be a table, written as [{name}]")
+        return Section(self.file, name, value)
+
+    def names(self) -> list[str]:
+        return list(self._values)
+
+    def path(self, key: str, default: Any = _NOTHING) -> Any:
+        """A file, looked up from the folder of the settings file."""
+        value = self.text(key, default)
+        if value is default:
+            return value
+        found = self.file.parent / value
+        if not found.is_file():
+            raise self.wrong(key, f"names a file that doesn't exist: {found}")
+        return found
+
+    def done(self) -> None:
+        self.only(*sorted(self._read))
+
+    def only(self, *names: str) -> None:
+        """Report anything that isn't one of these."""
+        extra = [key for key in self._values if key not in names]
+        if extra:
+            known = ", ".join(names)
+            meant = get_close_matches(extra[0], names, 1)
+            hint = f"Did you mean {meant[0]}? " if meant else ""
+            raise self.wrong(extra[0], f"is not a setting. {hint}Known here: {known}")
+
+
+def read_toml(file: Path) -> Section:
+    try:
+        return Section(file, "", tomllib.loads(file.read_text(encoding="utf-8-sig")))
+    except FileNotFoundError:
+        raise WorldError(f"There is no file {file}.") from None
+    except tomllib.TOMLDecodeError as problem:
+        raise WorldError(f"{file.name} can't be read: {problem}") from None

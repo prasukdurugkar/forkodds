@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "forkodds"
+version = "0.1.0"
+description = "Estimate how often an AI agent makes a rare, costly mistake, by forking its world."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = ["numpy>=2.0", "scipy>=1.14"]
+
+[project.optional-dependencies]
+llm = ["anthropic>=2.25", "httpx>=0.28"]
+team = ["starlette>=0.45", "uvicorn>=0.34"]
+dev = ["anthropic>=2.25", "httpx>=0.28", "hypothesis>=6.100", "mypy>=1.13", "openai>=3.0", "pytest>=8.3", "ruff>=0.8", "scipy-stubs", "starlette>=0.45", "uvicorn>=0.34"]
+
+[project.scripts]
+forkodds = "forkodds.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/forkodds"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["runs", "models", "research_notes", "reports"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "PT", "C4", "RET"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = ["slow: statistical checks that take more than a few seconds"]
