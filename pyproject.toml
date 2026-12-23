@@ -9,16 +9,16 @@ description = "Estimate how often an AI agent makes a rare, costly mistake, by f
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["numpy>=2.0", "scipy>=1.14"]
+dependencies = ["httpx>=0.28", "numpy>=2.0", "scipy>=1.14"]
 
 [project.urls]
 Homepage = "https://forkodds.netlify.app"
 Source = "https://github.com/prasukdurugkar/forkodds"
 
 [project.optional-dependencies]
-llm = ["anthropic>=2.25", "httpx>=0.28"]
+llm = ["anthropic>=2.25"]
 team = ["starlette>=0.45", "uvicorn>=0.34"]
-dev = ["anthropic>=2.25", "httpx>=0.28", "hypothesis>=6.100", "mypy>=1.13", "openai>=3.0", "pytest>=8.3", "ruff>=0.8", "scipy-stubs", "starlette>=0.45", "uvicorn>=0.34"]
+dev = ["anthropic>=2.25", "hypothesis>=6.100", "mypy>=1.13", "openai>=3.0", "pytest>=8.3", "ruff>=0.8", "scipy-stubs", "starlette>=0.45", "uvicorn>=0.34"]
 
 [project.scripts]
 forkodds = "forkodds.cli:main"

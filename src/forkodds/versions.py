@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+import numpy as np
 from scipy.stats import fisher_exact, norm
 
 from forkodds.study import MOST_UNFINISHED
@@ -63,7 +64,7 @@ def _more_often(kind: str, before: Mapping[str, Any], after: Mapping[str, Any]) 
     """Both counts in words, if this clearly happens in more runs than before."""
     if kind not in before or kind not in after:
         return ""  # Made by an older ForkOdds.
-    table = [[r[kind], r["runs"] - r[kind]] for r in (after, before)]
+    table = np.array([[r[kind], r["runs"] - r[kind]] for r in (after, before)])
     if fisher_exact(table, alternative="greater").pvalue >= SURE:
         return ""
     return (
@@ -137,7 +138,7 @@ def _unknown(report: Mapping[str, Any]) -> int:
 def _higher(hits: int, runs: int, new_hits: int, new_runs: int) -> bool:
     """Whether the second share is clearly higher than the first."""
     hits, new_hits = min(hits, runs), min(new_hits, new_runs)
-    table = [[hits, runs - hits], [new_hits, new_runs - new_hits]]
+    table = np.array([[hits, runs - hits], [new_hits, new_runs - new_hits]])
     return new_hits / new_runs > hits / runs and float(fisher_exact(table).pvalue) < SURE
 
 
