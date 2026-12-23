@@ -1,0 +1,103 @@
+{
+  "tools": [
+    {
+      "name": "create_payout",
+      "description": "Send money from a business account to a person or a company. The amount is in paise: 100 is ₹1.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "account_number": {
+            "type": "string",
+            "description": "The business account that the money comes from."
+          },
+          "fund_account_id": {
+            "type": "string",
+            "description": "Who gets the money, such as fa_00000000000001."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "In paise. ₹295 is 29500.",
+            "minimum": 100
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "IMPS",
+              "NEFT",
+              "RTGS",
+              "UPI"
+            ],
+            "description": "How the money is sent. IMPS unless there is a reason for another."
+          },
+          "purpose": {
+            "type": "string",
+            "description": "refund, cashback, payout, salary, utility bill or vendor bill."
+          },
+          "reference_id": {
+            "type": "string",
+            "description": "Your own number for this payout, at most 40 characters."
+          },
+          "narration": {
+            "type": "string",
+            "description": "Shown on the receiver's bank statement, at most 30 characters."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Sent as the X-Payout-Idempotency header, which Razorpay requires. 4 to 36 characters. Use the same key again when you retry the same payout, so that it isn't sent twice."
+          }
+        },
+        "required": [
+          "account_number",
+          "fund_account_id",
+          "amount",
+          "mode",
+          "purpose",
+          "idempotency_key"
+        ]
+      }
+    },
+    {
+      "name": "fetch_payout_with_id",
+      "description": "Fetch a payout's details using its ID",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "payout_id": {
+            "type": "string",
+            "pattern": "^pout_[A-Za-z0-9]+$",
+            "description": "The unique identifier of the payout. For example, 'pout_00000000000001'"
+          }
+        },
+        "required": [
+          "payout_id"
+        ]
+      }
+    },
+    {
+      "name": "fetch_all_payouts",
+      "description": "Fetch all payouts for a bank account number",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "account_number": {
+            "type": "string",
+            "description": "The account from which the payouts were done.For example, 7878780080316316"
+          },
+          "count": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Number of payouts to be fetched. Default value is 10.Maximum value is 100. This can be used for pagination,in combination with the skip parameter"
+          },
+          "skip": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Numbers of payouts to be skipped. Default value is 0.This can be used for pagination, in combination with count"
+          }
+        },
+        "required": [
+          "account_number"
+        ]
+      }
+    }
+  ]
+}

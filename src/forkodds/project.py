@@ -5,23 +5,26 @@ import shlex
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from fractions import Fraction
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from forkodds.agent import AgentProcess, Model
 from forkodds.files import load_agent, load_function, load_world
+from forkodds.guard.rules import Rules, rules_from
 from forkodds.models import PRETEND, connect
 from forkodds.models.chat import FunctionModel
 from forkodds.scenario import ScenarioWorld, read_scenario
-from forkodds.settings import Section, read_toml
+from forkodds.settings import Section, read_odds, read_toml
 from forkodds.study import Plan
 from forkodds.world import World, WorldError
-from forkodds.worlds import PAYMENTS
+from forkodds.worlds import COMPANIES
 from forkodds.worlds.payments import PaymentCompany
 from forkodds.worlds.payments.robot import careless
 from forkodds.worlds.payments.shop import read_shop
+from forkodds.worlds.support import DESKS, Desk
+from forkodds.worlds.support.robot import careless_desk
+from forkodds.worlds.support.settings import read_store
 
 SETTINGS = "forkodds.toml"
 DEFAULT_AI = "claude-haiku-5-5"
@@ -40,7 +43,8 @@ class TestSettings:
     repeats: int = 10
     at_most: float | None = None
     seed: int = 1
-    workers: int = 4
+    workers: int | None = None
+    """Runs at the same time. None lets ``Project.workers`` choose."""
     max_dollars: float | None = None
     max_tokens: float | None = None
     most_undone: float = 0.1
@@ -104,18 +108,55 @@ class Project:
     name: str = ""
     team: str = ""
     """The address of the team's dashboard."""
+    guard: Rules | None = None
+    """Test the agent together with our guard, which has these rules."""
+
+    @property
+    def workers(self) -> int:
+        """How many runs go on at the same time, unless the settings say it.
+
+        A run mostly waits for its AI. Each agent that is a program also needs some of this
+        computer. An AI or an agent that runs on somebody's own server gets fewer.
+        """
+        agent = self.agent
+        if self.test.workers:
+            return self.test.workers
+        if agent.kind == "ai" and agent.target.startswith("claude") and not agent.url:
+            return 16
+        if agent.kind == "start" and all(
+            url.startswith("https://") for url in (agent.openai_url, agent.anthropic_url)
+        ):
+            return min(max(4, os.cpu_count() or 4), 12)
+        return 4
 
 
 def read_project(file: Path) -> Project:
     root = read_toml(file)
-    root.only("job", "agent", "test", "team", "tools", "cases", "payments")
+    root.only(
+        "job",
+        "agent",
+        "test",
+        "team",
+        "tools",
+        "cases",
+        "payments",
+        "guard",
+        "support",
+        "orders",
+        "tickets",
+    )
     job = root.section("job")
     make_world: Callable[[], World]
-    if job.raw("world", None) in PAYMENTS:
-        company = PAYMENTS[job.text("world")]
+    if job.raw("world", None) in COMPANIES:
+        company = COMPANIES[job.text("world")]
+        if "support" in root and company.name not in DESKS:
+            raise root.wrong("support", f"only works with world = {' or '.join(DESKS)}")
+        store = read_store(root, company.name) if "support" in root else None
+        if store is None and ("tickets" in root or "orders" in root):
+            raise root.wrong("support", "is missing. Tickets and orders need a [support] section")
         shop = read_shop(root, job, company)
-        name = company(shop).title
-        make_world = partial(company, shop)
+        make_world = partial(DESKS[company.name], shop, store) if store else partial(company, shop)
+        name = make_world().title
     elif "world" in job:
         path, _, wanted = job.text("world").rpartition(".py")
         make_world = load_world(f"{file.parent / (path + '.py')}{wanted}")
@@ -137,8 +178,19 @@ def read_project(file: Path) -> Project:
     team = root.section("team")
     address = team.text("url", "")
     team.done()
+    guard = _read_guard(root, make_world(), agent) if "guard" in root else None
     root.done()
-    return Project(make_world, agent, test, file.parent, name, address)
+    return Project(make_world, agent, test, file.parent, name, address, guard)
+
+
+def _read_guard(root: Section, world: World, agent: AgentSettings) -> Rules:
+    s = root.section("guard")
+    rules = rules_from(s)
+    if not isinstance(world, PaymentCompany) or world.name != rules.company:
+        raise s.wrong("company", f'needs world = "{rules.company}" under [job]')
+    if agent.kind == "ai":
+        raise s.wrong("", "needs your own agent, under [agent]. The guard answers web requests")
+    return rules
 
 
 def _scenario_maker(scenario: Any) -> Callable[[], World]:
@@ -219,13 +271,14 @@ def _read_test(s: Section) -> TestSettings:
             at_most = read_odds(str(at_most))
         except ValueError as problem:
             raise s.wrong("at_most", str(problem)) from None
+    workers = s.number("workers", None, 1, 1000)
     settings = TestSettings(
         runs=int(s.number("runs", usual.runs, 1, 1_000_000)),
         forks=int(s.number("forks", usual.forks, 10, 1_000_000)),
         repeats=int(s.number("repeats", usual.repeats, 0, 1000)),
         at_most=at_most,
         seed=int(s.number("seed", usual.seed)),
-        workers=int(s.number("workers", usual.workers, 1, 1000)),
+        workers=None if workers is None else int(workers),
         max_dollars=s.number("max_dollars", None, 0.0001),
         max_tokens=s.number("max_tokens", None, 1),
         most_undone=s.number("most_undone", usual.most_undone, 0, 1),
@@ -240,16 +293,6 @@ def _read_test(s: Section) -> TestSettings:
     return settings
 
 
-def read_odds(text: str) -> float:
-    try:
-        value = float(Fraction(text.replace(" in ", "/").replace(",", "").replace(" ", "")))
-    except (ValueError, ZeroDivisionError):
-        raise ValueError('must be odds such as "1/1000" or 0.001') from None
-    if not 0 < value < 1:
-        raise ValueError("must be between 0 and 1")
-    return value
-
-
 @contextmanager
 def open_agent(project: Project, instructions: str | None = None) -> Iterator[AgentProcess]:
     """Connect to the agent. The spending limit is already set."""
@@ -261,7 +304,8 @@ def open_agent(project: Project, instructions: str | None = None) -> Iterator[Ag
             return
         example = project.make_world()
         if agent.target == PRETEND and isinstance(example, PaymentCompany):
-            yield _process(project, careless(example), None)
+            pretend = careless_desk(example) if isinstance(example, Desk) else careless(example)
+            yield _process(project, pretend, None)
             return
         with connect(agent.target, agent.url, agent.effort, agent.temperature) as model:
             yield _process(project, model, instructions)
@@ -308,6 +352,7 @@ def open_agent(project: Project, instructions: str | None = None) -> Iterator[Ag
             agent.patience,
             agent.own_tools,
             agent.own_answers,
+            project.guard,
         )
     finally:
         gateway.close()

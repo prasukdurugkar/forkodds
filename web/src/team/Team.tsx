@@ -3,11 +3,14 @@ import { Activity, People, Tokens } from "./Admin.tsx";
 import { ask, link, type Person } from "./api.ts";
 import { Join, SetUp, SignIn } from "./Doors.tsx";
 import { ProjectPage, Projects } from "./Projects.tsx";
+import { Agents, Refunds } from "./Refunds.tsx";
 import { ResultPage } from "./ResultPage.tsx";
 
 interface Session {
   person: Person | null;
   needs_setup: boolean;
+  /** This server also guards refunds. */
+  guard: boolean;
 }
 
 function useRoute(): string[] {
@@ -49,7 +52,7 @@ export function Team() {
   if (problem) return <Door><p role="alert">{problem}</p></Door>;
   if (!session) return null;
   const enter = (person: Person) => {
-    setSession({ person, needs_setup: false });
+    setSession({ ...session, person, needs_setup: false });
     if (page === "setup" || page === "join") location.hash = "#/";
   };
   if (page === "join" && detail) return <Door><Join code={detail} onDone={enter} /></Door>;
@@ -57,20 +60,23 @@ export function Team() {
   if (!session.person) return <Door><SignIn onDone={enter} /></Door>;
 
   const person = session.person;
-  const pages: [string, string, ReactNode][] = [["", "Projects", <Projects />]];
+  const pages: [string, string, ReactNode][] = [];
+  if (session.guard) pages.push(["refunds", "Refunds", <Refunds person={person} />]);
+  pages.push(["projects", "Projects", <Projects />]);
+  if (session.guard && person.role === "admin") pages.push(["agents", "Agents", <Agents />]);
   if (person.role !== "viewer") pages.push(["tokens", "Tokens", <Tokens person={person} />]);
   if (person.role === "admin") {
     pages.push(["people", "People", <People person={person} />], ["activity", "Activity", <Activity />]);
   }
+  const section = page === "results" ? "projects" : (page ?? pages[0]![0]);
   const shown =
     page === "projects" && detail ? (
       <ProjectPage key={detail} name={detail} person={person} />
     ) : page === "results" && detail ? (
       <ResultPage key={detail} id={detail} person={person} />
     ) : (
-      (pages.find(([path]) => path === (page ?? ""))?.[2] ?? <p>There is no such page.</p>)
+      (pages.find(([path]) => path === section)?.[2] ?? <p>There is no such page.</p>)
     );
-  const section = page === "projects" || page === "results" ? "" : (page ?? "");
   return (
     <div className="page team">
       <header>

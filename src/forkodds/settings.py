@@ -3,6 +3,7 @@
 import tomllib
 from collections.abc import Mapping
 from difflib import get_close_matches
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -110,3 +111,13 @@ def read_toml(file: Path) -> Section:
         raise WorldError(f"There is no file {file}.") from None
     except tomllib.TOMLDecodeError as problem:
         raise WorldError(f"{file.name} can't be read: {problem}") from None
+
+
+def read_odds(text: str) -> float:
+    try:
+        value = float(Fraction(text.replace(" in ", "/").replace(",", "").replace(" ", "")))
+    except (ValueError, ZeroDivisionError):
+        raise ValueError('must be odds such as "1/1000" or 0.001') from None
+    if not 0 < value < 1:
+        raise ValueError("must be between 0 and 1")
+    return value

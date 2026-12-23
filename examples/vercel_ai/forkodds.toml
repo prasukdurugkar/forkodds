@@ -1,0 +1,24 @@
+# Tests agent.mjs with a pretend Stripe. No money moves, and no Stripe account is needed.
+# Install what it uses with: npm install
+# Put your Claude key in FORKODDS_CLAUDE_KEY, and run this in this folder: forkodds test
+
+[job]
+world = "stripe"
+
+[agent]
+start = "node agent.mjs"
+prices = "claude-haiku-5-5"
+
+[agent.environment]
+STRIPE_HOST = "{api_host}"
+STRIPE_PORT = "{api_port}"
+STRIPE_API_KEY = "sk_test_{api_token}"  # Made up. It tells the pretend Stripe which run this is.
+
+[payments]
+no_answer = 0.01
+
+[test]
+runs = 50
+forks = 30
+repeats = 5
+max_dollars = 1

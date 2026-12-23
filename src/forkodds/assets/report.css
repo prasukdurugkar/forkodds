@@ -53,6 +53,12 @@ details details .steps { padding: 0 0 0.5rem; }
 .steps .n { color: var(--quiet); font-variant-numeric: tabular-nums; }
 .steps .said { color: var(--quiet); font-style: italic; }
 .steps .saw { color: var(--quiet); overflow-wrap: anywhere; }
+.steps details.saw { margin: 0; border: 0; }
+.steps details.saw summary { padding: 0; list-style: none; font-weight: 400; }
+.steps details.saw summary::-webkit-details-marker { display: none; }
+.steps details.saw u::after { content: "Show all"; }
+.steps details.saw[open] u::after { content: "Show less"; }
+.steps details.saw[open] span { display: none; }
 .steps .truth { width: fit-content; margin-top: 0.3rem; padding: 0.15rem 0.6rem; background: #f8e6ea; color: #7d0b29; font-weight: 560; }
 .steps .harm { background: var(--loss); color: #fff; }
 .after { margin: 0 1.2rem; padding: 0.7rem 0 1.2rem; border-top: 1px solid #e2e8e5; }

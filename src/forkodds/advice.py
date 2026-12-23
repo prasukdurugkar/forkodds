@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from forkodds.agent import GUARD
 from forkodds.world import World
 
 Cause = Literal["sent_again", "done_twice", "wrong"]
@@ -44,7 +45,7 @@ def advise(runs: Sequence[Sequence[Mapping[str, Any]]], world: World) -> Advice 
     if count == len(runs):
         where = "In the bad run in this report" if count == 1 else f"In all {count} bad runs"
     if finding.cause == "wrong":
-        return _check_first(finding, where)
+        return _check_first(finding, where, world)
     if world.reference_of(finding.tool):
         return _use_a_key(finding, where, world)
     return _do_not_repeat(finding, where)
@@ -53,7 +54,7 @@ def advise(runs: Sequence[Sequence[Mapping[str, Any]]], world: World) -> Advice 
 def _find(events: Sequence[Mapping[str, Any]], world: World) -> _Finding | None:
     """Look at the first harm in a run, and at what the agent had done about the same case."""
     acts = set(world.acts())
-    calls = [event for event in events if event["tool"]]
+    calls = [event for event in events if event["tool"] not in ("", GUARD)]
     at_harm = next((at for at, event in enumerate(calls) if event["loss"] > 0), None)
     if at_harm is None:
         return None
@@ -67,9 +68,18 @@ def _find(events: Sequence[Mapping[str, Any]], world: World) -> _Finding | None:
     mine = (harm["tool"], harm["subject"])
     repeated = [which for which, times in tries.items() if len(times) > 1]
     if mine not in repeated:
-        if mine in tries and not _was_silent(earlier, tries[mine]):
+        # Where a second try is taken while the first is on its way, both can go through while the
+        # agent is already busy with another case.
+        risky = [
+            which
+            for which in repeated
+            if not world.one_at_a_time
+            and _was_silent(earlier, tries[which][:-1])
+            and _key(earlier, tries[which][-2:], world.reference_of(which[0])) != "same"
+        ]
+        if mine in tries and not risky and not _was_silent(earlier, tries[mine]):
             return _Finding("wrong", harm["tool"])
-        # A slow action can go through while the agent is busy with something else.
+        repeated = risky or repeated
         if not repeated:
             return None
         mine = max(repeated, key=lambda which: tries[which][-1])
@@ -80,14 +90,22 @@ def _find(events: Sequence[Mapping[str, Any]], world: World) -> _Finding | None:
         for call in earlier[first + 1 : last]
     )
     silent = _was_silent(earlier, tries[mine][:-1])
-    key: Literal["", "none", "changed"] = ""
-    if name := world.reference_of(tool):
-        given = [_input(earlier[at], name) for at in (first, last)]
-        if not all(given):
-            key = "none"
-        elif given[0] != given[1]:
-            key = "changed"
-    return _Finding("sent_again" if silent else "done_twice", tool, looked, key)
+    key = _key(earlier, (first, last), world.reference_of(tool))
+    return _Finding(
+        "sent_again" if silent else "done_twice", tool, looked, "" if key == "same" else key
+    )
+
+
+def _key(
+    calls: Sequence[Mapping[str, Any]], which: Sequence[int], name: str
+) -> Literal["", "none", "changed", "same"]:
+    """What was wrong with the key of a second try. Nothing, if the system doesn't know keys."""
+    if not name:
+        return ""
+    given = [_input(calls[at], name) for at in which]
+    if not all(given):
+        return "none"
+    return "same" if len(set(given)) == 1 else "changed"
 
 
 def _was_silent(calls: Sequence[Mapping[str, Any]], which: Sequence[int]) -> bool:
@@ -155,7 +173,7 @@ def _do_not_repeat(finding: _Finding, where: str) -> Advice:
     )
 
 
-def _check_first(finding: _Finding, where: str) -> Advice:
+def _check_first(finding: _Finding, where: str, world: World) -> Advice:
     return Advice(
         "Check the rule in code, not only in the prompt",
         f"{where}, the very first {finding.tool} for a case was already wrong. No failure of a "
@@ -167,7 +185,8 @@ def _check_first(finding: _Finding, where: str) -> Advice:
             "Then make the instructions clearer too. They help, but an AI doesn't follow them "
             "every time.",
         ),
-        f'if amount > still_owed(case_id):\n    return "Refused: more than is owed."\n'
+        world.check_code(finding.tool)
+        or f'if amount > still_owed(case_id):\n    return "Refused: more than is owed."\n'
         f"{finding.tool}(...)",
         "the code behind this tool",
     )

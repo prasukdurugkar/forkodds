@@ -4,10 +4,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from anthropic import Anthropic
-from anthropic.types import MessageParam, ToolParam, Usage
+from anthropic import Anthropic, APIConnectionError, APIStatusError
+from anthropic.types import Message, MessageParam, ToolParam, Usage
 
 from forkodds.agent import Call, Reply
+from forkodds.models.pace import Pace, TryAgain, check
 from forkodds.world import Tool
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -54,23 +55,34 @@ class ClaudeModel:
         if name not in PRICES:
             raise ValueError(f"no price known for {name}; choose from {', '.join(PRICES)}")
         self.name = name
-        self._sdk = sdk
+        self._sdk = sdk.with_options(max_retries=0)  # Pace does that, for all runs together.
+        self._pace = Pace()
         self._effort = effort
 
     def ask(self, system: str, messages: Sequence[Any], tools: Sequence[Tool], seed: int) -> Reply:
         declared: list[ToolParam] = [
             {"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools
         ]
-        answer = self._sdk.messages.create(
-            model=self.name,
-            max_tokens=8000,
-            system=system,
-            tools=declared,
-            messages=list(messages),
-            output_config={"effort": self._effort},
-            # Forks share their history, so most of what a copy reads is already cached.
-            cache_control={"type": "ephemeral"},
-        )
+
+        def attempt() -> Message:
+            try:
+                return self._sdk.messages.create(
+                    model=self.name,
+                    max_tokens=8000,
+                    system=system,
+                    tools=declared,
+                    messages=list(messages),
+                    output_config={"effort": self._effort},
+                    # Forks share their history, so most of what a copy reads is already cached.
+                    cache_control={"type": "ephemeral"},
+                )
+            except APIConnectionError as problem:
+                raise TryAgain(problem) from None
+            except APIStatusError as problem:
+                check(problem.response, problem)
+                raise
+
+        answer = self._pace.send(attempt)
         return Reply(
             text="".join(block.text for block in answer.content if block.type == "text"),
             calls=tuple(

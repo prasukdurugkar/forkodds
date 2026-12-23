@@ -1,0 +1,182 @@
+# The guard
+
+The guard stands between your agent and Stripe or Razorpay. Your agent asks for refunds as before. The guard keeps the same refund from going out twice, and asks a person when something looks unusual.
+
+See it in a minute, with a pretend company. No key, no money:
+
+```
+pip install forkodds
+forkodds guard --demo
+```
+
+Open the link it prints. You play a careless agent: refund a customer, let the answer get lost, and ask again. Without the guard, the customer is paid twice. With it, once. `--demo stripe` does the same with a pretend Stripe.
+
+## Who needs it
+
+Your agent sends refunds, and one of these is true:
+
+- It refunds **parts** of a payment, such as one broken mug of five. Stripe and Razorpay refuse to pay back more than was paid, so a full refund can't happen twice. A partial one can.
+- It uses Razorpay, whose Python library adds no key to a refund.
+- Refunds also come from other places: a second agent, a script, or people.
+
+**You may not need it.** If you use only Stripe, and a person can approve each refund, use [Stripe's own approvals](https://docs.stripe.com/account/approvals) for keys that belong to an agent. They are part of Stripe.
+
+## What it does
+
+| Your agent | The guard |
+|---|---|
+| Asks for the same refund twice | Sends it once, and gives the first answer again |
+| Asks, and the company doesn't answer | Finds out: it looks the refund up, and sends it again only with the same key |
+| Asks, and nobody can tell yet | Says so honestly, and keeps looking. It never lets a second one out meanwhile |
+| Asks for a second refund of a payment, or for more than your limit | Holds it until a person agrees |
+| Asks for anything but refunds and lookups | Refuses |
+
+It keeps your real key, and gives each agent its own key that only works here. Everything is on a page for your team: what waits, what went out, who agreed. One button holds all refunds.
+
+## Set it up
+
+**1. Write your rules** in `forkodds.toml`:
+
+```toml
+[guard]
+company = "razorpay"     # or "stripe"
+currency = "INR"         # INR, USD, EUR or GBP
+ask_above = 1000         # a person has to agree to a bigger refund
+a_day = 20000            # and to every refund after this much in 24 hours
+```
+
+| Setting | Meaning | If you leave it out |
+|---|---|---|
+| `refunds_a_day` | After this many refunds in 24 hours, a person has to agree to each | 200 |
+| `ask_after_days` | A person has to agree if the payment is older than this | Any age is fine |
+| `once` | A person has to agree to a second refund of the same payment | `true` |
+| `only_watch` | Stop no refund, and only show what would have been stopped | `false` |
+| `tell` | The name of an environment variable that holds the web address of a chat, such as a Slack webhook. It gets a message when a person is needed | No messages |
+| `page` | The address of this page, added to those messages | |
+| `answer_within` | Seconds that an agent waits while the guard finds out what happened | 25 |
+| `accounts` | For platforms: the accounts of other companies that you refund for, such as `["acct_123"]`. Don't list your own. Any other account is refused | None |
+
+**2. Start it**, with your key in the environment:
+
+```
+forkodds guard
+```
+
+| Company | Environment variables |
+|---|---|
+| Stripe | `STRIPE_API_KEY`. Use a [restricted key](https://docs.stripe.com/keys/restricted-api-keys) that may write refunds and read charges and PaymentIntents, and nothing else |
+| Razorpay | `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` |
+
+It prints a link for the first account. Start with a test key of your company. The page says whether it is one.
+
+**3. Make a key for your agent** on the **Agents** page, and change two lines:
+
+```python
+# Razorpay
+client = razorpay.Client(auth=("agent", "fg_..."), base_url="https://guard.example.com")
+
+# Stripe
+stripe.api_key = "fg_..."
+stripe.api_base = "https://guard.example.com"
+```
+
+Then take the real key away from the agent. As long as it has that, it can go around the guard.
+
+**4. Watch first, if you like.** With `only_watch = true`, every refund and lookup goes to the company as it is. After a few days you see what the guard would have stopped. Nothing keeps a refund from going out twice in this mode. Other requests, such as new payments, are refused here too, so send those straight to the company.
+
+## Tell it which claim a refund is for
+
+If a customer rightly gets the same amount back twice, for two broken boxes on two days, nobody can tell that from a repeat by the amount alone. So the guard takes it for a repeat, and gives the first answer again. Send the number of the ticket along, and it can tell:
+
+```python
+client.payment.refund(payment, {"amount": 24000, "notes": {"claim": "ticket-8841"}})
+stripe.Refund.create(payment_intent=payment, amount=2400, metadata={"claim": "ticket-8841"})
+```
+
+The same claim is a repeat. Another claim is another refund, and by default a person has to agree to it. If the first refund had no claim and the second has one, a person has to tell them apart. Take the number from your own system, and not from the AI: an AI that makes one up could make up another for the second try.
+
+## What your agent gets back
+
+Answers look like the company's own, so its library works as before. A header says what the guard did:
+
+| `ForkOdds-Guard` | Status | Meaning |
+|---|---|---|
+| `sent` | 200 | The refund went out now |
+| `refused` | As the company says | The company turned it down. This is its answer |
+| `repeat` | 200 | It had gone out before. This is the first answer again |
+| `waiting_for_a_person` | 403 | Nothing was sent. The text tells the agent to say that somebody is looking at it |
+| `finding_out` | 503 | The company hasn't answered. The text tells the agent not to try another way |
+
+## When nobody can tell
+
+Sometimes the company doesn't answer, and its list doesn't show the refund. The guard then keeps trying with the same key, which the company recognises. Stripe promises that for 24 hours, and Razorpay doesn't say for how long. After 23 hours the guard stops, because a later try could pay a second time. It then asks a person to look the refund up at the company. It goes on looking by itself for 15 days, in case it still shows up.
+
+## What it costs you
+
+A guard in front of your payments has a price. This is what we measured, on a laptop:
+
+| | |
+|---|---|
+| **Time for each refund** | The guard itself needs about 2 ms. But it first asks the company for the payment and its refunds, so a refund takes three requests instead of one. With a company that answers in 0.2 s, that was 0.6 s instead of 0.2 s |
+| **Many at once** | 20 refunds at the same time took 0.6 s each as well. Without waiting for the company, it handled about 300 a second |
+| **When the company is silent** | Your agent waits about 25 s for a sure answer. Lower `answer_within` if a customer is watching. The guard then says that it doesn't know yet, and goes on looking |
+| **The AI** | In the comparison below, it cost less with the guard: $0.22 instead of $0.30. The agent doesn't have to check and try again by itself |
+
+And this is what can annoy people:
+
+- **A correct refund can wait for a person**, because it is above your limit or the second one for a payment. How often depends on your business, not on us. Find out before it matters: with `only_watch = true` nothing is held, and the page shows what would have been. If that is more than your team can look at in a day, raise `ask_above` or set `once = false`. The guard then still asks if the same amount was already refunded and it can't tell the two apart.
+- **One more thing that has to run.** If it stops, no refund goes out until it is back. None is lost or doubled.
+- **Lookups go through it too.** They are passed on without a check.
+
+**It isn't worth it** if you refund only whole payments, or a few a week that a person looks at anyway.
+
+## If the guard itself has a problem
+
+- **It stops or loses power.** Your agent gets no answer, and nothing goes out. After a start it goes on where it was: it writes down each refund before it sends it.
+- **It loses its data.** Restore the last copy, see [Look after it](TEAM.md#look-after-it). A refund that was sent since then is found on the company's list. If the list doesn't show it yet and the same refund is sent again within a day, it has the same key as before.
+- **The company refuses the key.** The start says so. No refund goes out.
+
+## Test it together with your agent
+
+If `forkodds.toml` describes your agent for a test, the `[guard]` part is used there too. ForkOdds puts the same guard in front of the pretend company, and tells you the odds:
+
+```
+forkodds test                    # with the guard
+forkodds test --without-guard    # without it
+```
+
+We did this with [`examples/razorpay_agent`](../examples/razorpay_agent) and Claude Haiku 5.5, for 240 pretend days of 8 refunds each. In this stress test, 1 in 4 refund calls got no answer, and each of those refunds went through a little later.
+
+| | Days | Days with a double refund | Customers who didn't get their full refund |
+|---|---|---|---|
+| Without the guard | 240 | **10**, about 1 in 24 | 1 |
+| With the guard | 240 | **0** | 0 |
+
+The agent, its prompt and the settings were the same. 0 of 240 means that it is very likely rarer than 1 in 66 here, not that it can't happen. Both together cost $0.52. No real money and no real Razorpay were involved.
+
+## On a server
+
+The guard is part of the [team dashboard](TEAM.md): the same people and roles, folder and backups. Members and admins can agree to refunds. Viewers can only look. With Docker, in a copy of the repository, after writing `forkodds.toml`:
+
+```
+echo "FORKODDS_ADDRESS=guard.example.com" >> .env
+echo "RAZORPAY_KEY_ID=..." >> .env
+echo "RAZORPAY_KEY_SECRET=..." >> .env
+docker compose -f compose.yaml -f compose.guard.yaml up -d
+docker compose logs dashboard
+```
+
+Use one guard for all agents. Two guards with separate data don't know of each other. They look at the company's list before each refund, but two at the same moment could both miss the other.
+
+## The log
+
+"Download the log" on the page gives you every step as a table: who asked, what was sent, who agreed. Each line is sealed with the one before it, so the page notices if somebody changes or removes a line in the file later, the last one too. Somebody who can change the file and knows how the seals are made could make new ones for all lines, so keep a downloaded copy somewhere else if you need proof.
+
+## What it doesn't do
+
+- It doesn't decide whether a refund is **right**. If an agent refunds the wrong customer a small amount, the guard can't know. [Test your agent](PAYMENTS.md) for that.
+- It handles refunds. Payouts, subscriptions and new payments are refused.
+- Amounts in currencies without cents, such as yen, aren't supported yet.
+- Refunds that people make directly at Stripe or Razorpay don't pass through it. It does see them before it sends another one, also when a person agrees to one that was waiting.
+- It never receives card numbers. Your assessor decides what applies to it under PCI rules.
+- It wasn't reviewed by Stripe, Razorpay or an outside security company.

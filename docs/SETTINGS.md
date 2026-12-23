@@ -20,7 +20,7 @@ ForkOdds uses the file to build a pretend copy of your systems, and your agent w
 | `leave_out` | Tools in the list that the agent doesn't get in the test |
 | `rates` | Failure rates learned from your logs. They replace `no_answer` and `error` of the same tools. See [below](#real-failure-rates) |
 | `remind` | `false` stops ForkOdds from telling the AI about cases it left open. Only matters when ForkOdds runs the conversation |
-| `world` | A world written in Python, such as `"my_world.py"`, instead of everything else on this page except `[agent]` and `[test]`. Or `"stripe"` or `"razorpay"`, which take `[payments]` and their own `[[cases]]`: see [PAYMENTS.md](PAYMENTS.md) |
+| `world` | A world written in Python, such as `"my_world.py"`, instead of everything else on this page except `[agent]` and `[test]`. Or `"stripe"`, `"razorpay"`, `"razorpay-payouts"` or `"shopify"`, which take `[payments]` and their own `[[cases]]`: see [PAYMENTS.md](PAYMENTS.md). With a `[support]` section, the agent answers support tickets there: see [SUPPORT.md](SUPPORT.md) |
 
 ## [tools.*]
 
@@ -109,8 +109,12 @@ Each except `most_undone` is also an option of `forkodds test`, which wins over 
 | `runs_a_day` | How often your agent runs in real life, to say what the odds mean (100) |
 | `most_undone` | The share of ordinary runs that may leave work undone in a test that passes (0.1). Raise it if that is normal for your agent |
 | `failure_runs` | How often each saved failure is played again (10) |
-| `workers` | Runs at the same time (4) |
+| `workers` | Runs at the same time. Left out, ForkOdds chooses: 16 for a prompt with Claude, 4 to 12 for your own program, depending on your computer, and 4 for anything on your own server. If the AI's provider says that it's too much, ForkOdds slows down by itself. Lower it if your computer gets too busy |
 | `seed` | A number that decides the pretend luck (1) |
+
+## [guard]
+
+Keeps your real agent from refunding twice, and asks a person when something looks unusual. Used by `forkodds guard`, and by `forkodds test` if your agent refunds through the pretend Stripe or Razorpay. See [GUARD.md](GUARD.md).
 
 ## [team]
 

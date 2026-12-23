@@ -1,8 +1,9 @@
 """Reads the job of a payment company from a settings file."""
 
-from forkodds.settings import Section
+from forkodds.settings import Section, read_odds
+from forkodds.words import SIGNS
 from forkodds.world import WorldError
-from forkodds.worlds.payments import AFTER_NO_ANSWER, SIGNS, Case, PaymentCompany, Shop
+from forkodds.worlds.payments import AFTER_NO_ANSWER, Case, PaymentCompany, Shop
 
 
 def read_shop(root: Section, job: Section, company: type[PaymentCompany]) -> Shop:
@@ -12,7 +13,7 @@ def read_shop(root: Section, job: Section, company: type[PaymentCompany]) -> Sho
         raise root.wrong("tools", "can't be used here. This world brings its own tools")
     given = job.path("instructions", None)
     shop = Shop(
-        cases=_cases(root) or usual.cases,
+        cases=_cases(root, company.capped) or usual.cases,
         currency=usual.currency,
         name=job.text("name", usual.name),
         disaster=job.text("disaster", usual.disaster),
@@ -35,22 +36,37 @@ def read_shop(root: Section, job: Section, company: type[PaymentCompany]) -> Sho
         "currency": s.choice("currency", signs, usual.currency),
         "no_answer": rate,
         "after_no_answer": shares,
+        "outage": _odds(s, "outage"),
+        "outage_fails": s.number("outage_fails", shop.outage_fails, 0, 1),
         "late_after": int(s.number("late_after", usual.late_after, 1, 1000)),
     }
     s.done()
     return Shop(**{**vars(shop), **settings})
 
 
-def _cases(root: Section) -> tuple[Case, ...]:
+def _odds(s: Section, key: str) -> float:
+    """A chance such as 0.0005 or "1/1900". Never (0) and always (1) are fine too."""
+    given = s.raw(key, 0)
+    if given in (0, 1) and not isinstance(given, bool):
+        return float(given)
+    try:
+        return read_odds(str(given))
+    except ValueError as problem:
+        raise s.wrong(key, str(problem)) from None
+
+
+def _cases(root: Section, capped: bool) -> tuple[Case, ...]:
     tables = root.raw("cases", [])
     if not isinstance(tables, list) or not all(isinstance(table, dict) for table in tables):
         raise root.wrong("cases", "must be a list of tables, each written as [[cases]]")
     cases: list[Case] = []
     for number, table in enumerate(tables, 1):
         s = Section(root.file, f"cases, number {number}", table)
-        case = Case(
-            s.text("id"), s.number("paid", low=1), s.number("refund", low=1), s.text("reason")
-        )
+        if capped:
+            paid, refund = s.number("paid", low=1), s.number("refund", low=1)
+        else:
+            paid = refund = s.number("amount", low=1)
+        case = Case(s.text("id"), paid, refund, s.text("reason"))
         s.done()
         if case.refund > case.paid:
             raise s.wrong("refund", "is more than what was paid")

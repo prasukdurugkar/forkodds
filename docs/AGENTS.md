@@ -72,7 +72,7 @@ An AI provider can also call a company's MCP server by itself (`mcp_servers`, or
 
 ForkOdds starts your agent once for each run, and stands between it and the world. Your agent needs to do two things that most already can:
 
-1. **Send AI requests to an address from its settings.** The libraries of OpenAI and Anthropic read `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL`, and ForkOdds sets both. Chat Completions, Responses and Messages work, with and without streaming.
+1. **Send AI requests to an address from its settings.** The libraries of OpenAI and Anthropic read `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL`. ForkOdds sets both, and the other names that LangChain and LiteLLM know. Chat Completions, Responses and Messages work, with and without streaming.
 2. **Call its tools at an address from its settings.** See below.
 
 ```toml
@@ -85,6 +85,26 @@ environment = { SHOP_URL = "{api_url}" }
 [`examples/claude_agent`](../examples/claude_agent) is a complete one.
 
 ForkOdds sends the AI requests on to the real AI. It uses the key in `FORKODDS_CLAUDE_KEY` or `FORKODDS_SERVER_KEY`, or else the one your agent sends.
+
+### Popular agent tools
+
+There is a small agent that works for three of them. This copies one, with its settings:
+
+```
+forkodds init --example langgraph       # or openai-agents, or vercel-ai
+```
+
+| Made with | What to know |
+|---|---|
+| **LangChain and LangGraph** | Works as it is. An error in a tool ends the whole run, so let your tools return errors as text. **`ToolRetryMiddleware()` runs a refund again by itself**, up to three times, each time with a new key. Name only tools that look something up: `ToolRetryMiddleware(tools=["show_refunds"])` |
+| **OpenAI Agents SDK** | Works as it is, with your OpenAI key in `FORKODDS_SERVER_KEY`. It stops after 10 turns, which counts as a crash: use `max_turns=50`. `conversation_id` can't be tested, because all runs would share one conversation. WebSockets don't work, but they are off unless you turn them on |
+| **Vercel AI SDK** | Works as it is. It stops after one step unless you set `stopWhen` |
+| **Claude Agent SDK** | Works as it is. Use `setting_sources=[]`, or it loads your own Claude settings |
+| **Pydantic AI** | Works as it is |
+
+What we tried: the three examples with real Claude Haiku 5.5, the OpenAI one through [Anthropic's address for OpenAI libraries](https://platform.claude.com/docs/en/api/openai-sdk). The OpenAI Agents SDK with OpenAI's own Responses API, Pydantic AI and the Claude Agent SDK (Python) were tried with a pretend AI only.
+
+**Tracing is off during a test.** LangSmith, the OpenAI Agents SDK, Claude Code and Pydantic AI can report to their makers. ForkOdds turns that off, because hundreds of pretend runs don't belong there. To keep one, set it under `[agent.environment]`, for example `LANGSMITH_TRACING = "true"`.
 
 ### How your agent gets its task
 
@@ -138,7 +158,7 @@ This is only right if **the same answers lead your agent to the same requests**.
 | It changes because of | What to do |
 |---|---|
 | The current time or date in a prompt | Nothing. ForkOdds ignores differences in dates and times |
-| Random ids in a prompt | Use the case id, or a fixed random seed |
+| Random ids in a prompt | Use the case id, or a fixed random seed. Labels that the AI never sees, such as `metadata` and `user`, may differ |
 | Random ids that protect against acting twice | Nothing, if the tool's `reference` setting names them. ForkOdds follows them |
 | Something remembered from earlier runs | Start each run with empty storage |
 | Several AI requests at the same time | Send them one after another. Several *tool* calls at the same time are fine |

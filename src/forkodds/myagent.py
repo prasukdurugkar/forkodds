@@ -14,7 +14,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from forkodds.live import find_python
+from forkodds.live import CLAUDE_KEY, SERVER_KEY, find_python
 from forkodds.models.claude import PRICES
 from forkodds.project import SETTINGS, read_project
 from forkodds.wizard import write_payment_settings
@@ -29,18 +29,29 @@ MOST_BYTES = 400_000
 EXAMPLES = (Path(__file__).parent / "examples", Path(__file__).parents[2] / "examples")
 """In the installed package, and in a copy of the repository."""
 EXAMPLE = "forkodds-example"
+READY_AGENTS = {
+    "stripe": "stripe_agent",
+    "razorpay": "razorpay_agent",
+    "langgraph": "langgraph_agent",
+    "openai-agents": "openai_agents",
+    "vercel-ai": "vercel_ai",
+}
+"""Small agents that work, by what they are made with."""
 
 READS_SETTING = re.compile(
     r"""environ(?:\.get)?\s*[\[(]\s*["'](\w+)|getenv\(\s*["'](\w+)|"""
     r"""process\.env(?:\.(\w+)|\[\s*["'](\w+))"""
 )
-USES_AI = re.compile(r"anthropic|openai|claude|langchain|litellm|pydantic_ai", re.IGNORECASE)
+USES_AI = re.compile(
+    r"anthropic|openai|claude|langchain|litellm|pydantic_ai|from agents import", re.IGNORECASE
+)
 REAL_KEY = re.compile(r"\b(?:[sr]k|rzp)_live_\w+")
 READS_TASK = re.compile(r"stdin|\binput\(|FORKODDS_TASK|argv|argparse")
 ADDRESS = re.compile(r"BASE|URL|HOST|ENDPOINT|PORT$")
 OWN_ADDRESS = re.compile(r"WEBHOOK|CALLBACK|REDIRECT|RETURN|SUCCESS|CANCEL")
 """Addresses of the agent's own site, which the payment company calls. Not the other way round."""
 PACKAGES = {"dotenv": "python-dotenv", "yaml": "PyYAML", "PIL": "pillow", "bs4": "beautifulsoup4"}
+PACKAGES |= {"agents": "openai-agents"}
 """Imports that pip knows by another name."""
 
 CHANGE = {
@@ -78,6 +89,11 @@ NO_KEY = Problem(
     if os.name == "nt"
     else "read -rs FORKODDS_CLAUDE_KEY && export FORKODDS_CLAUDE_KEY && forkodds serve",
 )
+
+
+NO_OPENAI_KEY = replace(NO_KEY, code=NO_KEY.code.replace(CLAUDE_KEY, SERVER_KEY))
+RESENDS = re.compile(r"ToolRetryMiddleware\((?![^)]*\btools\s*=)")
+"""LangChain runs every tool again after an error, unless it is told which ones."""
 
 
 @dataclass(frozen=True)
@@ -127,9 +143,10 @@ def look(folder: Path, start: str = "", company: str = "", has_key: bool = True)
         known = (name for name, kind in PAYMENTS.items() if isinstance(world, kind))
         found = replace(found, start=project.agent.target, company=next(known, ""))
     code = "\n".join(_read(path) for path in _sources(folder))
-    problems = list(_dangers(code, folder))
+    problems = [*_dangers(code, folder), *_resends(code)]
     if not has_key and USES_AI.search(code):
-        problems.append(NO_KEY)
+        claude = re.search(r"anthropic|claude", code, re.IGNORECASE)
+        problems.append(NO_KEY if claude else NO_OPENAI_KEY)
     if settings:
         problems += _missing(_file(folder, found.start), found.start)
         return replace(found, problems=problems)
@@ -175,18 +192,21 @@ def save_settings(found: Found) -> Path:
     return file
 
 
-def make_example(folder: Path, company: str) -> Path:
-    """Copy a small agent that works, for people who don't have one yet."""
-    source = next(
-        (place / f"{company}_agent" for place in EXAMPLES if (place / f"{company}_agent").is_dir()),
-        None,
-    )
+def make_example(folder: Path, name: str, settings: bool = False) -> Path:
+    """Copy a small agent that works, for people who don't have one yet.
+
+    With ``settings`` it gets its forkodds.toml too. The page writes its own.
+    """
+    inside = READY_AGENTS.get(name, name)
+    source = next((place / inside for place in EXAMPLES if (place / inside).is_dir()), None)
     if source is None:
-        raise WorldError(f"This copy of ForkOdds has no example for {company}.")
-    target = folder / f"{EXAMPLE}-{company}"
+        raise WorldError(f"This copy of ForkOdds has no example for {name}.")
+    target = folder / f"{EXAMPLE}-{name}"
     if not target.exists():
         target.mkdir(parents=True)
-        shutil.copy(source / "agent.py", target / "agent.py")
+        for file in source.iterdir():
+            if file.is_file() and (settings or file.name != SETTINGS):
+                shutil.copy(file, target / file.name)
     return target
 
 
@@ -243,6 +263,19 @@ def _dangers(code: str, folder: Path) -> Iterator[Problem]:
             if overrides
             else "In a test, your agent gets a made-up key instead of it.",
             blocks=bool(overrides),
+        )
+
+
+def _resends(code: str) -> Iterator[Problem]:
+    if RESENDS.search(code):
+        yield Problem(
+            "LangChain sends a failed refund again by itself",
+            "ToolRetryMiddleware runs every tool up to three times when there is an error. If a "
+            "refund got no answer but went through, the customer is paid again, and your AI never "
+            "hears about it. Name only the tools that look something up. The test will show how "
+            "often this happens.",
+            'ToolRetryMiddleware(tools=["show_refunds"])',
+            blocks=False,
         )
 
 

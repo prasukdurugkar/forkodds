@@ -1,0 +1,460 @@
+import { useEffect, useState, type SubmitEvent } from "react";
+import { Command } from "../Command.tsx";
+import { useChange } from "./Admin.tsx";
+import { ask, useAsk, when, type Person } from "./api.ts";
+
+type State = "waiting" | "sending" | "unknown" | "unclear" | "done" | "refused" | "denied";
+
+interface Refund {
+  id: number;
+  payment: string;
+  money: string;
+  state: State;
+  why: string;
+  agent: string;
+  claim: string;
+  asked: number;
+  changed: number;
+  repeats: number;
+  decided: string;
+  watched: boolean;
+  /** Where the company itself waits for a person, or nothing. */
+  place: string;
+  /** The company's own number for it. */
+  refund: string;
+  earlier: { id: number; money: string; state: State; asked: number }[];
+}
+
+interface Overview {
+  company: string;
+  test_key: boolean;
+  only_watch: boolean;
+  stopped: boolean;
+  rules: string[];
+  waiting: Refund[];
+  latest: Refund[];
+  totals: { sent: number; sent_amount: string; repeated: number; repeated_amount: string }[];
+  changed_line: number | null;
+  /** Only while somebody tries the guard out with a pretend company. */
+  customers: Customer[] | null;
+}
+
+interface Customer {
+  payment: string;
+  reason: string;
+  owed: string;
+  got: string;
+  too_much: boolean;
+}
+
+const STATES: Record<State, string> = {
+  waiting: "Waits for you",
+  sending: "Being sent",
+  unknown: "Finding out",
+  unclear: "Needs a look",
+  done: "Sent",
+  refused: "Turned down",
+  denied: "You said no",
+};
+const REFRESH = 10_000;
+
+export function Refunds({ person }: { person: Person }) {
+  const { data, problem, reload } = useAsk<Overview>("/refunds");
+  const { change, problem: failed } = useChange(reload);
+  const [open, setOpen] = useState(0);
+  useEffect(() => {
+    const again = setInterval(() => void reload(), REFRESH);
+    return () => clearInterval(again);
+  }, [reload]);
+  if (problem && !data) return <p role="alert">{problem}</p>;
+  if (!data) return null;
+  const may = person.role !== "viewer";
+  const decide = (id: number, choice: string) => void change(() => ask("POST", `/refunds/${id}`, { choice }));
+  const count = data.waiting.length;
+  return (
+    <>
+      {data.customers && <Play customers={data.customers} company={data.company} reload={reload} />}
+      <div className="title">
+        <h1>{count ? `${count} ${count === 1 ? "refund needs" : "refunds need"} your decision` : "No refund needs you"}</h1>
+        {may && !data.only_watch && (
+          <button
+            type="button"
+            onClick={() => {
+              const text = data.stopped
+                ? "Let refunds go out again?"
+                : "Hold every new refund until you let them go again?";
+              if (confirm(text)) void change(() => ask("POST", "/refunds/switch", { stopped: !data.stopped }));
+            }}
+          >
+            {data.stopped ? "Let refunds go again" : "Hold all refunds"}
+          </button>
+        )}
+      </div>
+      {data.stopped && <p className="notice">All new refunds are held. Each one waits here until somebody agrees.</p>}
+      {data.only_watch && (
+        <p className="notice">
+          The guard only watches. Everything goes to {data.company} as it is, and the list says what the guard would
+          have stopped. Take <code>only_watch</code> out of your settings to turn it on.
+        </p>
+      )}
+      {data.changed_line !== null && (
+        <p className="problem" role="alert">
+          Somebody changed the log outside of this page, from line {data.changed_line} on. Don't rely on it.
+        </p>
+      )}
+      {failed}
+      {data.waiting.map((refund) => (
+        <Decision key={refund.id} refund={refund} company={data.company} may={may} decide={decide} />
+      ))}
+
+      {data.totals.length > 0 && (
+        <dl className="sums">
+          {data.totals.map((total) => (
+            <div key={total.sent_amount + total.repeated_amount}>
+              <div>
+                <dt>Refunded in 30 days</dt>
+                <dd>{total.sent_amount}</dd>
+                <dd className="note">{total.sent} {total.sent === 1 ? "refund" : "refunds"}</dd>
+              </div>
+              <div>
+                <dt>Asked for again, and not sent twice</dt>
+                <dd>{total.repeated_amount}</dd>
+                <dd className="note">{total.repeated} {total.repeated === 1 ? "refund" : "refunds"}</dd>
+              </div>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {data.latest.length ? (
+        <>
+          <div className="title">
+            <h2>Latest refunds</h2>
+            <a href="/refunds.csv">Download the log</a>
+          </div>
+          <table className="refunds">
+            <thead>
+              <tr>
+                <th scope="col">Asked</th><th scope="col">Amount</th><th scope="col">Payment</th>
+                <th scope="col">Agent</th><th scope="col">What happened</th><td />
+              </tr>
+            </thead>
+            <tbody>
+              {data.latest.map((refund) => (
+                <Row key={refund.id} refund={refund} open={open === refund.id}
+                  agree={may ? () => decide(refund.id, "agree") : undefined}
+                  toggle={() => setOpen(open === refund.id ? 0 : refund.id)} />
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : (
+        <Start company={data.company} admin={person.role === "admin"} />
+      )}
+      {!data.only_watch && (
+        <section className="holds">
+          <h2>When a person is asked</h2>
+          <p>The guard holds a refund if:</p>
+          <ul>{data.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
+          <p className="note">
+            Change these under <code>[guard]</code> in your settings file, then start the guard again.
+            {data.test_key && ` It uses a test key of ${data.company}, so no real money moves.`}
+          </p>
+        </section>
+      )}
+    </>
+  );
+}
+
+/** Be the careless agent: the quickest way to see what the guard is for. */
+function Play({ customers, company, reload }: { customers: Customer[]; company: string; reload: () => Promise<void> }) {
+  const [chosen, setChosen] = useState(customers[0]!.payment);
+  const [silent, setSilent] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ id: number; how: string; what: string; payment: string }[]>([]);
+  const [problem, setProblem] = useState("");
+  const customer = customers.find((each) => each.payment === chosen)!;
+  const mine = said.filter((line) => line.payment === chosen);
+  const send = async (guard: boolean) => {
+    setBusy(true);
+    setProblem("");
+    try {
+      const answer = await ask<{ said: string; did: string }>("POST", "/refunds/play", {
+        payment: chosen, silent, guard,
+      });
+      const how = guard ? "Through the guard" : "Without the guard";
+      setSaid((old) => [...old, { id: old.length, how, what: answer.said, payment: chosen }]);
+      await reload();
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <section className="play">
+      <h1>Play a careless agent</h1>
+      <p className="lead">
+        This {company} is a pretend one. Refund a customer without the guard while the answer gets lost, then ask again,
+        like an agent would. Then do the same with another customer, through the guard.
+      </p>
+      <div className="row">
+        <label>
+          <span className="field">Customer</span>
+          <select value={chosen} onChange={(event) => setChosen(event.target.value)}>
+            {customers.map((each) => (
+              <option key={each.payment} value={each.payment}>{each.owed}, {each.reason}</option>
+            ))}
+          </select>
+        </label>
+        <label className="tick">
+          <input type="checkbox" checked={silent} onChange={(event) => setSilent(event.target.checked)} />
+          The answer gets lost on the way
+        </label>
+      </div>
+      <div className="choices">
+        <button type="button" disabled={busy} onClick={() => void send(false)}>
+          Refund {customer.owed} without the guard
+        </button>
+        <button type="button" className="primary" disabled={busy} onClick={() => void send(true)}>
+          Refund {customer.owed} through the guard
+        </button>
+      </div>
+      {problem && <p className="problem" role="alert">{problem}</p>}
+      <div aria-live="polite">
+        <p className={customer.too_much ? "got wrong" : "got"}>
+          The customer got {customer.got} and is owed {customer.owed}
+          {customer.too_much && ". That is too much, and it is gone"}
+        </p>
+        {busy && <p className="note">Asking…</p>}
+        <ol>
+          {mine.map((line) => <li key={line.id}><b>{line.how}:</b> {line.what}</li>)}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+function Decision(props: {
+  refund: Refund;
+  company: string;
+  may: boolean;
+  decide: (id: number, choice: string) => void;
+}) {
+  const { refund, company, may, decide } = props;
+  const unclear = refund.state === "unclear";
+  const choices: [string, string, string][] = refund.place
+    ? [
+        ["no_refund", `It was refused at ${company}`, `Did somebody refuse this refund at ${company}, under ${refund.place}? If it only still waits there, it can be approved later, and the customer could be paid twice.`],
+      ]
+    : unclear
+    ? [
+        ["went_through", "It went through", `${company} shows this refund of ${refund.money}?`],
+        ["no_refund", "There is no refund", `${company} shows no refund of ${refund.money}? The agent can then send it again.`],
+      ]
+    : [
+        ["agree", `Refund ${refund.money}`, `Send ${refund.money} back for ${refund.payment}?`],
+        ["no", "Say no", `Say no to this refund of ${refund.money}? You can still change your mind, under Latest refunds.`],
+      ];
+  return (
+    <section className="decision">
+      <div>
+        <h2>{refund.place ? `${company} waits for your approval of ${refund.money}` : unclear ? `Did ${refund.money} go out?` : `Send ${refund.money} back?`}</h2>
+        <p>{refund.why}</p>
+        <p className="note">
+          {refund.agent} asked on {when(refund.asked)}, for {refund.payment}
+          {refund.claim && `, claim ${refund.claim}`}.
+        </p>
+        {refund.earlier.length > 0 && (
+          <p className="note">
+            Earlier for this payment:{" "}
+            {refund.earlier.map((e) => `${e.money} on ${when(e.asked)} (${STATES[e.state].toLowerCase()})`).join(", ")}.
+          </p>
+        )}
+      </div>
+      {may ? (
+        <div className="choices">
+          {choices.map(([choice, label, sure], i) => (
+            <button
+              key={choice}
+              type="button"
+              className={i === 0 ? "primary" : ""}
+              onClick={() => {
+                if (confirm(sure)) decide(refund.id, choice);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="note">A member or an admin can decide.</p>
+      )}
+    </section>
+  );
+}
+
+function Row(props: { refund: Refund; open: boolean; toggle: () => void; agree?: () => void }) {
+  const { refund, open, toggle, agree } = props;
+  const said = refund.state === "denied" ? `${refund.decided} said no` : STATES[refund.state];
+  return (
+    <>
+      <tr>
+        <th scope="row">{day(refund.asked)}</th>
+        <td data-label="Amount">{refund.money}</td>
+        <td data-label="Payment" className="id">{refund.payment}</td>
+        <td data-label="Agent">{refund.agent}</td>
+        <td data-label="What happened">
+          {said}
+          {refund.repeats > 0 && `, asked again ${refund.repeats === 1 ? "once" : `${refund.repeats} times`}`}
+          {refund.watched && refund.why && <span className="note"> Would have been held: {refund.why}</span>}
+        </td>
+        <td><button type="button" aria-expanded={open} onClick={toggle}>{open ? "Close" : "Steps"}</button></td>
+      </tr>
+      {open && <tr className="story"><td colSpan={6}><Story key={refund.changed} refund={refund} agree={agree} /></td></tr>}
+    </>
+  );
+}
+
+/** Short, because these are from the last days. */
+function day(seconds: number): string {
+  return new Date(seconds * 1000).toLocaleString("en", {
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+function Story({ refund, agree }: { refund: Refund; agree?: () => void }) {
+  const { data, problem } = useAsk<{ id: number; at: number; who: string; did: string }[]>(`/refunds/${refund.id}`);
+  if (problem) return <p role="alert">{problem}</p>;
+  return (
+    <>
+      <ol>
+        {data?.map((line) => (
+          <li key={line.id}>{day(line.at)}: {line.who === "guard" ? "the guard" : line.who} {line.did}.</li>
+        ))}
+      </ol>
+      {refund.refund && <p className="note">Its number there: {refund.refund}</p>}
+      {refund.state === "denied" && agree && (
+        <p>
+          <button type="button" onClick={() => {
+            if (confirm(`Send ${refund.money} back for ${refund.payment} after all?`)) agree();
+          }}
+          >
+            Refund {refund.money} after all
+          </button>
+        </p>
+      )}
+    </>
+  );
+}
+
+function Start({ company, admin }: { company: string; admin: boolean }) {
+  return (
+    <section className="start">
+      <h2>Connect your agent</h2>
+      <p>
+        Your agent talks to this guard instead of {company}. The guard keeps your {company} key, and makes sure that no
+        refund goes out twice.
+      </p>
+      {admin ? <p><a href="#/agents">Make a key for your agent</a></p> : <p>An admin can make a key for your agent.</p>}
+    </section>
+  );
+}
+
+interface Agent {
+  id: number;
+  name: string;
+  created: number;
+  used: number | null;
+}
+
+export function Agents() {
+  const { data, problem, reload } = useAsk<Agent[]>("/agents");
+  const { data: guard } = useAsk<Overview>("/refunds");
+  const { change, problem: failed } = useChange(reload);
+  const [made, setMade] = useState("");
+  const add = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const name = String(new FormData(form).get("name"));
+    const result = await change(() => ask<{ key: string }>("POST", "/agents", { name }));
+    if (result) {
+      setMade(result.key);
+      form.reset();
+    }
+  };
+  if (problem) return <p role="alert">{problem}</p>;
+  if (!guard) return null;
+  return (
+    <>
+      <h1>Agents</h1>
+      <p className="lead">
+        Each agent gets its own key. It only works here, and only for refunds and looking payments up. Take your real{" "}
+        {guard.company} key away from the agent.
+      </p>
+      <form className="row" onSubmit={(event) => void add(event)}>
+        <label>
+          <span className="field">Name</span>
+          <input name="name" placeholder="Support bot" maxLength={100} required />
+        </label>
+        <button className="primary">Make key</button>
+      </form>
+      {failed}
+      {made && (
+        <section className="secret">
+          <h2>Copy the key now</h2>
+          <p>It won't be shown again.</p>
+          <Command>{made}</Command>
+          <h2>Then change two lines in your agent</h2>
+          <Command>{lines(guard.company, made)}</Command>
+          <p className="note">
+            If your agent knows a ticket or claim number, send it along as shown. Then the guard can tell a second
+            rightful refund from a repeat.
+          </p>
+        </section>
+      )}
+      {data && data.length > 0 && (
+        <table>
+          <thead>
+            <tr><th scope="col">Name</th><th scope="col">Made</th><th scope="col">Last used</th><td /></tr>
+          </thead>
+          <tbody>
+            {data.map((agent) => (
+              <tr key={agent.id}>
+                <th scope="row">{agent.name}</th>
+                <td data-label="Made">{when(agent.created)}</td>
+                <td data-label="Last used">{agent.used ? when(agent.used) : "Never"}</td>
+                <td>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirm(`Delete the key of “${agent.name}”? It can't refund anything then.`)) {
+                        void change(() => ask("DELETE", `/agents/${agent.id}`));
+                      }
+                    }}
+                  >
+                    Delete
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+function lines(company: string, key: string): string {
+  const here = location.origin;
+  return company === "Stripe"
+    ? `stripe.api_key = "${key}"
+stripe.api_base = "${here}"
+
+stripe.Refund.create(payment_intent=payment, amount=amount, metadata={"claim": ticket})`
+    : `client = razorpay.Client(
+    auth=("agent", "${key}"),
+    base_url="${here}",
+)
+
+client.payment.refund(payment, {"amount": amount, "notes": {"claim": ticket}})`;
+}

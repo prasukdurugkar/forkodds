@@ -158,8 +158,13 @@ def test_a_wrong_key_stops_at_once_but_one_bad_run_is_left_out() -> None:
     def flaky(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         nonlocal calls
         calls += 1
-        return (500, error) if calls == 60 else careless(body)
+        return (status, error) if calls == 60 else careless(body)
 
+    calls, status = 0, 500  # Asking again helps, so no run is lost.
+    with claude(flaky) as model:
+        assert not study(AgentProcess(RefundDesk, model), Plan(10, 10, 5), 1, workers=1).broken
+
+    calls, status = 0, 400
     with claude(flaky) as model:
         report = study(AgentProcess(RefundDesk, model), Plan(10, 10, 5), 1, workers=1)
     assert report.broken == 1

@@ -28,17 +28,21 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from forkodds.agent import AgentProcess, BudgetReached, ModelFailed, Run, Stopped
+from forkodds.agent import GUARD, AgentProcess, BudgetReached, ModelFailed, Run, Stopped
 from forkodds.gateway import (
     AiRequest,
     Api,
     Arrival,
     End,
     Gateway,
+    GuardSaid,
     Session,
     ToolAnswer,
     ToolRequest,
 )
+from forkodds.guard.rehearsal import Rehearsal
+from forkodds.guard.rules import Rules
+from forkodds.models.pace import Pace, TryAgain, check
 from forkodds.randomness import Source
 from forkodds.watch import Arrived, Asked, Watch, calls_in, runs_tools_itself
 from forkodds.words import GUIDES
@@ -59,6 +63,18 @@ OWN_SECRETS = (
     "FORKODDS_WEBHOOK_SECRET",
 )
 """Never handed to the agent."""
+QUIET = {
+    "OPENAI_AGENTS_DISABLE_TRACING": "1",
+    "LANGSMITH_TRACING": "false",
+    "LANGSMITH_TRACING_V2": "false",
+    "LANGCHAIN_TRACING": "false",
+    "LANGCHAIN_TRACING_V2": "false",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "PYDANTIC_AI_NO_VERSION_CHECK": "1",
+}
+"""Agent tools can report every run to their maker. Hundreds of pretend runs don't belong there."""
+NOT_THE_PROMPT = {"metadata", "prompt_cache_key", "user", "safety_identifier"}
+"""Parts of an AI request that label it. The AI never sees them, and some hold a random id."""
 
 
 # Starting the agent.
@@ -117,9 +133,14 @@ class CommandAgent:
         environment = {k: v for k, v in os.environ.items() if k not in OWN_SECRETS}
         environment.setdefault("OPENAI_API_KEY", STAND_IN)
         environment.setdefault("ANTHROPIC_API_KEY", STAND_IN)
-        environment |= {
+        environment |= QUIET | {
+            # LangChain and LiteLLM know other names, and prefer them. If one was left as it is,
+            # requests would go past ForkOdds.
             "OPENAI_BASE_URL": connection.openai_url,
+            "OPENAI_API_BASE": connection.openai_url,
             "ANTHROPIC_BASE_URL": connection.anthropic_url,
+            "ANTHROPIC_API_URL": connection.anthropic_url,
+            "ANTHROPIC_API_BASE": connection.anthropic_url,
             "FORKODDS_TASK": connection.task,
             "FORKODDS_TOOLS_URL": connection.tools_url,
             "FORKODDS_API_URL": connection.api_url,
@@ -292,7 +313,7 @@ class HttpUpstream:
         openai_url: str = "https://api.openai.com/v1",
         anthropic_url: str = "https://api.anthropic.com",
         prices: Prices | None = None,
-        attempts: int = 5,
+        pace: Pace | None = None,
     ) -> None:
         self._urls: dict[Api, str] = {
             "openai": f"{openai_url.rstrip('/')}/chat/completions",
@@ -300,7 +321,7 @@ class HttpUpstream:
             "anthropic": f"{anthropic_url.rstrip('/')}/v1/messages",
         }
         self._prices = prices
-        self._attempts = attempts
+        self._pace = pace or Pace()
         self._http = httpx.Client(timeout=600)
 
     @property
@@ -317,23 +338,20 @@ class HttpUpstream:
         return reply, float(sum(v for k, v in usage.items() if k in TOKEN_COUNTS and v))
 
     def _post(self, url: str, body: Mapping[str, Any], headers: Mapping[str, str]) -> Any:
-        for attempt in range(1, self._attempts + 1):
+        def attempt() -> Any:
             try:
                 response = self._http.post(url, json=body, headers=headers)
-            except httpx.TransportError as problem:
-                if attempt == self._attempts:
-                    raise ConnectionError(f"no answer from {url}") from problem
-            else:
-                busy = response.status_code == 429 or response.status_code >= 500
-                if response.is_success:
-                    return response.json()
-                if not busy or attempt == self._attempts:
-                    raise ConnectionError(
-                        f"the AI refused the request ({response.status_code}): "
-                        f"{response.text[:300]}"
-                    )
-            time.sleep(2 ** (attempt - 1))
-        raise AssertionError("unreachable")
+            except httpx.TransportError:
+                raise TryAgain(ConnectionError(f"no answer from {url}")) from None
+            if response.is_success:
+                return response.json()
+            refused = ConnectionError(
+                f"the AI refused the request ({response.status_code}): {response.text[:300]}"
+            )
+            check(response, refused)
+            raise refused
+
+        return self._pace.send(attempt)
 
 
 TOKEN_COUNTS = {
@@ -410,11 +428,13 @@ class LiveProcess(AgentProcess):
         patience: float = 120,
         own_tools: Sequence[str] = (),
         own_answers: Sequence[str] = (),
+        guard: Rules | None = None,
     ) -> None:
         """An agent that does nothing for ``patience`` seconds counts as stuck.
 
         ``own_tools`` are tools that the agent answers itself, so their calls never arrive here.
         ``own_answers`` are parts of what it says when it refuses a call itself.
+        ``guard`` puts our guard with these rules in front of the pretend payment company.
         """
         tested = _Tested(name or launcher.name, upstream.unit)
         super().__init__(make_world, tested, max_turns=max_turns, max_cost=max_cost)  # type: ignore[arg-type]
@@ -422,6 +442,7 @@ class LiveProcess(AgentProcess):
         self._upstream = upstream
         self._gateway = gateway
         self._patience = patience
+        self._guard = guard
         world = self.example
         self.watch = Watch(world.tools(), world.acts(), own_tools, own_answers)
         self._worked = False
@@ -515,6 +536,12 @@ class LiveProcess(AgentProcess):
                 "go to your real system and never come to ForkOdds, so the test was stopped "
                 "before the first one. For the test, let your agent call its tools itself."
             )
+        if state.pending.body.get("conversation"):
+            raise WorldError(
+                "Your agent keeps its conversation at OpenAI (conversation_id). All runs of the "
+                "test would write into the same one and mix up. For the test, let your agent send "
+                "the messages itself, which is what happens without conversation_id."
+            )
         seed = source.seed()
         try:
             reply, cost = self._upstream.send(state.pending, seed)
@@ -532,6 +559,8 @@ class LiveProcess(AgentProcess):
 
     def _launch(self, state: LiveRun) -> Session:
         session = self._gateway.open(state.world.tools())
+        if self._guard:
+            session.guard = Rehearsal(self._guard, session)
         try:
             self._launcher.launch(Connection(state.world.task, self._gateway.url(session)), session)
         except BaseException:
@@ -578,13 +607,22 @@ class LiveProcess(AgentProcess):
                 self.watch.turn(asked, arrived, None, earlier, state.stopped or "")
                 self.watch.ended(bool(world.problems()))
                 break
+            if isinstance(request, GuardSaid):
+                state.events.append(self._event(state, said, GUARD, {}, request.text, ()))
+                said = ""
+                arrived.append(Arrived(request.name, False, request.text))
+                arrival.answer(True)
+                continue
             random_id = world.reference_of(request.name)
             arguments = _with_old_id(random_id, request.arguments, state.renamed)
             output, notes = world.call(request.name, arguments, source)
             state.events.append(self._event(state, said, request.name, arguments, output, notes))
             said = ""
             answer = ToolAnswer(output, world.outcome)
-            arrived.append(Arrived(request.name, world.outcome in ("no_answer", "error"), output))
+            if not self._guard or request.name not in world.acts():
+                # With a guard, what it says at the end counts, and not each of its own tries.
+                failed = world.outcome in ("no_answer", "error")
+                arrived.append(Arrived(request.name, failed, output))
             state.tape += (ToolTurn(request.name, arguments, answer),)
             arrival.answer(answer)
         if said:
@@ -617,6 +655,9 @@ class LiveProcess(AgentProcess):
                 raise _BrokeDown(f"A copy of it did nothing for {self._patience:g} seconds.")
             if isinstance(request, End):
                 raise _BrokeDown(f"A copy of it ended early. {request.problem}".strip())
+            if isinstance(request, GuardSaid):
+                arrival.answer(True)
+                continue
             if isinstance(request, ToolRequest):
                 # Tools that were called at the same time may arrive in any order.
                 random_id = state.world.reference_of(request.name)
@@ -764,7 +805,9 @@ def _in_order(value: Any) -> Any:
 
 
 def _comparable(request: str) -> str:
-    ordered = json.dumps(_in_order(json.loads(request)), sort_keys=True, ensure_ascii=False)
+    asked = json.loads(request)
+    prompt = {name: part for name, part in asked.items() if name not in NOT_THE_PROMPT}
+    ordered = json.dumps(_in_order(prompt), sort_keys=True, ensure_ascii=False)
     return _without_clock(ordered)
 
 

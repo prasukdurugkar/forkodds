@@ -15,8 +15,9 @@ from forkodds import ci, cli
 from forkodds.agent import AgentProcess
 from forkodds.failures import check_again, load_failures, save_failures
 from forkodds.learn import judge, learn, read_rates, write_rates
-from forkodds.project import read_odds, read_project
+from forkodds.project import read_project
 from forkodds.scenario import ScenarioWorld
+from forkodds.settings import read_odds
 from forkodds.study import Plan, Report, study
 from forkodds.toolfiles import read_tools
 from forkodds.versions import compare

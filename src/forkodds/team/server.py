@@ -5,6 +5,7 @@ import math
 import re
 import secrets
 import socket
+import tempfile
 import threading
 import time
 from collections import defaultdict, deque
@@ -19,10 +20,14 @@ from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from forkodds.guard import CannotDecide
+from forkodds.guard.demo import Demo
+from forkodds.guard.rules import Rules
+from forkodds.guard.service import Service
 from forkodds.report import headline, render, summary, verdict
 from forkodds.study import Report
 from forkodds.team.store import SESSION_DAYS, Person, Refused, Store
@@ -93,10 +98,13 @@ class Limiter:
 class Team:
     """Every request a browser or a build system can make."""
 
-    def __init__(self, store: Store, https: bool = False) -> None:
+    def __init__(self, store: Store, https: bool = False, guard: Service | None = None) -> None:
         self.store = store
+        self.guard = guard
         self.setup_code = secrets.token_urlsafe(24) if store.empty() else None
         """Proves that whoever makes the first account can see this computer's screen."""
+        self.demo_code = secrets.token_urlsafe(24)
+        """Opens the demo of the guard without an account. Only this computer can reach it."""
         self._https = https
         self._cookie = "__Host-forkodds" if https else "forkodds"
         self._limiter = Limiter()
@@ -110,6 +118,12 @@ class Team:
             *self._api(),
             Route("/results/{id:int}/report", self._open(self.report_page)),
         ]
+        if self.guard:
+            anything = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+            routes.append(Route("/v1/{path:path}", self.guard.door, methods=anything))
+            routes.append(Route("/refunds.csv", self._open(self.refund_log)))
+        if self.guard and self.guard.demo:
+            routes.append(Route(f"/demo/{self.demo_code}", self.enter_demo))
         if (PAGE / "assets").is_dir():
             routes.append(Mount("/assets", StaticFiles(directory=PAGE / "assets")))  # type: ignore[arg-type]
         app = Starlette(routes=routes, exception_handlers={HTTPException: _explain})
@@ -142,10 +156,34 @@ class Team:
             route("PATCH", "/people/{id:int}", self.change_person, "admin"),
             route("POST", "/people/{id:int}/link", self.new_link, "admin"),
             route("GET", "/history", self.history, "admin"),
+            *(self._guard_api(route) if self.guard else ()),
             Route("/api/ci/hello", self._ci(self.hello)),
             Route("/api/ci/latest", self._ci(self.latest)),
             Route("/api/ci/results", self._ci(self.receive), methods=["POST"]),
         ]
+
+    def _guard_api(self, route: Callable[..., Route]) -> list[Route]:
+        return [
+            route("GET", "/refunds", self.refunds),
+            route("GET", "/refunds/{id:int}", self.refund_story),
+            route("POST", "/refunds/{id:int}", self.decide_refund, "member"),
+            route("POST", "/refunds/switch", self.switch_refunds, "member"),
+            route("POST", "/refunds/play", self.play_agent, "member"),
+            route("GET", "/agents", self.agents, "admin"),
+            route("POST", "/agents", self.new_agent, "admin"),
+            route("DELETE", "/agents/{id:int}", self.drop_agent, "admin"),
+        ]
+
+    def enter_demo(self, request: Request) -> Response:
+        if self.setup_code:
+            password = secrets.token_urlsafe(24)
+            code = self.store.invite("demo@example.com", "Demo", "admin", "demo")
+            self.store.join(code, password)
+            self.setup_code = None
+        response = RedirectResponse("/#/refunds", 303)
+        session = self.store.open_session(self.store.people()[0])
+        response.set_cookie(self._cookie, session, httponly=True, samesite="strict")
+        return response
 
     # Who may ask what.
 
@@ -227,13 +265,14 @@ class Team:
         return {
             "person": _show(person) if person else None,
             "needs_setup": self.setup_code is not None,
+            "guard": self.guard is not None,
         }
 
     def set_up(self, request: Request, body: Any) -> Any:
         code = self.setup_code
         given = _text(body, "code")
         if code is None or not secrets.compare_digest(given.encode(), code.encode()):
-            raise Refused("This link doesn't work. Use the one that forkodds team printed.")
+            raise Refused("This link doesn't work. Use the one that ForkOdds printed.")
         invitation = self.store.invite(_text(body, "email"), _text(body, "name"), "admin", "setup")
         with self._slow:
             person = self.store.join(invitation, _text(body, "password"))
@@ -371,6 +410,52 @@ class Team:
     def history(self, request: Request, body: Any, person: Person) -> Any:
         return self.store.history()
 
+    # The guard for refunds.
+
+    def refunds(self, request: Request, body: Any, person: Person) -> Any:
+        assert self.guard
+        return self.guard.overview()
+
+    def refund_story(self, request: Request, body: Any, person: Person) -> Any:
+        assert self.guard
+        return self.guard.story(request.path_params["id"])
+
+    def refund_log(self, request: Request) -> Response:
+        assert self.guard
+        return self.guard.export()
+
+    def decide_refund(self, request: Request, body: Any, person: Person) -> Any:
+        assert self.guard
+        return self.guard.decide(request.path_params["id"], _text(body, "choice"), person.email)
+
+    def switch_refunds(self, request: Request, body: Any, person: Person) -> Any:
+        assert self.guard
+        ledger = self.guard.ledger
+        (ledger.stop if body.get("stopped") is True else ledger.go)(person.email)
+        return {}
+
+    def play_agent(self, request: Request, body: Any, person: Person) -> Any:
+        assert self.guard
+        silent, guard = body.get("silent") is True, body.get("guard") is True
+        return self.guard.play(_text(body, "payment"), silent, guard)
+
+    def agents(self, request: Request, body: Any, person: Person) -> Any:
+        assert self.guard
+        return self.guard.ledger.agents()
+
+    def new_agent(self, request: Request, body: Any, person: Person) -> Any:
+        assert self.guard
+        name = _text(body, "name").strip()
+        if not name or len(name) > 100:
+            raise Refused("Give the agent a name.")
+        return {"key": self.guard.ledger.new_agent(name, person.email)}
+
+    def drop_agent(self, request: Request, body: Any, person: Person) -> Any:
+        assert self.guard
+        if not self.guard.ledger.drop_agent(request.path_params["id"], person.email):
+            raise Refused("There is no such agent.")
+        return {}
+
     # Build systems.
 
     def hello(self, request: Request, body: Any, person: Person, token: str) -> Any:
@@ -419,9 +504,13 @@ def check_report(data: Any) -> Report:
                 _check_number(value)
             elif part.type is str:
                 _check_text(value, MAX_REPORT if part.name == "instructions" else MAX_TEXT)
-        for name, count in report.problems.items():
+        for name, count in (*report.problems.items(), *report.harms.items()):
             _check_text(name)
             _check_count(count)
+        for name, pair in report.pairs.items():
+            _check_text(name)
+            for count in vars(pair).values():
+                _check_count(count)
         for recheck in report.rechecks:
             _check_text(recheck.name)
             _check_text(recheck.loss)
@@ -501,7 +590,7 @@ async def _explain(request: Request, problem: Exception) -> Response:
 async def _run(work: Callable[[], Any]) -> Any:
     try:
         return await run_in_threadpool(work)
-    except Refused as problem:
+    except (Refused, CannotDecide) as problem:
         raise HTTPException(400, str(problem)) from None
     except OverflowError:  # An id that is too long for the database.
         raise HTTPException(404, "There is no such thing.") from None
@@ -555,9 +644,25 @@ def _text(body: Any, key: str) -> str:
     return value
 
 
-def run(folder: Path, host: str, port: int, https: bool) -> None:
+def try_guard(company: str, port: int) -> None:
+    """The guard with a pretend company and an empty folder, only for this computer."""
+    demo = Demo(company)
+    with tempfile.TemporaryDirectory(prefix="forkodds-", ignore_cleanup_errors=True) as folder:
+        run(Path(folder), "127.0.0.1", port, False, demo.rules, demo)
+
+
+def run(
+    folder: Path,
+    host: str,
+    port: int,
+    https: bool,
+    rules: Rules | None = None,
+    demo: Demo | None = None,
+) -> None:
+    """``rules`` turn on the guard for refunds."""
     store = Store(folder)
-    team = Team(store, https)
+    guard = Service(rules, store.path, demo=demo) if rules else None
+    team = Team(store, https, guard)
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
     address = f"http://{shown}:{port}"
     with socket.socket() as probe:
@@ -566,7 +671,13 @@ def run(folder: Path, host: str, port: int, https: bool) -> None:
             from forkodds.world import WorldError
 
             raise WorldError(f"Port {port} is in use. Try another --port.")
-    if team.setup_code:
+    if demo:
+        print(
+            f"Open {address}/demo/{team.demo_code}\n\n"
+            "The payment company is a pretend one, and no money moves. Ctrl+C stops it.",
+            flush=True,
+        )
+    elif team.setup_code:
         print(
             "Nobody has an account yet. Open this link to make the first one:\n\n"
             f"  {address}/#/setup/{team.setup_code}\n",
@@ -574,6 +685,10 @@ def run(folder: Path, host: str, port: int, https: bool) -> None:
         )
     else:
         print(f"Open {address}   (Ctrl+C stops it)", flush=True)
+    if guard:
+        if not demo:
+            print(_about_guard(guard, address), flush=True)
+        guard.start()
     if host != "127.0.0.1" and not https:
         print(
             "Warning: passwords travel unprotected without https. Put a server with https in "
@@ -590,4 +705,20 @@ def run(folder: Path, host: str, port: int, https: bool) -> None:
             proxy_headers=False,
         )
     finally:
+        if guard:
+            guard.close()
         store.close()
+
+
+def _about_guard(guard: Service, address: str) -> str:
+    name = guard.company.name
+    problem = guard.problem()
+    if problem:
+        return f"Warning: {problem} Until this works, no refund goes out."
+    key = "a test key, so no real money moves" if guard.test_key else "a live key"
+    does = "only watches and stops nothing" if guard.rules.only_watch else "is on"
+    return (
+        f"The guard for {name} {does}. It uses {key}. Agents send their requests to {address} "
+        f"instead of {guard.rules.address or guard.company.address}, with a key from the Agents "
+        "page."
+    )

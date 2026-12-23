@@ -1,5 +1,20 @@
 # Changes
 
+## 0.4.0
+
+- New: `forkodds guard` stands between your agent and the real Stripe or Razorpay. It keeps the same refund from going out twice, unusual ones wait for a person, and one button holds them all. Try it with `forkodds guard --demo`.
+- `forkodds test` can test your agent together with the guard, and tell you the odds with and without it.
+- The pretend Stripe and Razorpay can have an outage, in which many calls in a row fail, lookups too: `outage = 1` under `[payments]`.
+- New: a support desk with tickets, orders and a refund policy, for agents that decide by themselves what to refund: `forkodds init --for stripe --tickets`. It finds refunds to the wrong customer, too late, too high, twice, or paid because a customer pushed. You can use your own tickets.
+- New: a pretend Shopify with its GraphQL address, and pretend payouts through RazorpayX: `forkodds init --for shopify` or `--for razorpay-payouts`.
+- New: small agents made with LangGraph, the OpenAI Agents SDK and the Vercel AI SDK, ready to test: `forkodds init --example langgraph`.
+- The Claude Agent SDK can be forked now, and the Vercel AI SDK works without a setting for its address.
+- Agents made with LangChain or LiteLLM can't go past ForkOdds by another address setting. Tracing to LangSmith and OpenAI is off during a test.
+- The page warns when LangChain is set to send failed refunds again by itself.
+- Tests are faster: ForkOdds chooses how many runs go on at the same time, up to 16 instead of 4. A test with a real AI that took 23 minutes now takes 10. When the AI's provider says that it's too much, it slows down by itself, and waits as long as asked.
+- The advice in a report names the right cause when a slow payment goes through during a later one.
+- Reports name each kind of harm, and compare cases with and without what made them harder.
+
 ## 0.3.0
 
 - The page of `forkodds serve` can test your own agent. It finds the agent in your folder, says what is missing, and tests it with a pretend Stripe or Razorpay. If you have no agent, it makes a small one.

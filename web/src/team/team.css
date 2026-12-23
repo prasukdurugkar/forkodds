@@ -5,7 +5,7 @@
 .team > header nav a { text-decoration: none; }
 .team > header nav a:hover, .team > header nav [aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
 .who { color: var(--quiet); }
-.team main { display: grid; gap: 1.1rem; }
+.team main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
 .team h1, .door h1 { max-width: 26ch; font-size: clamp(1.7rem, 3.2vw, 2.6rem); font-weight: 640; font-stretch: 88%; line-height: 1.08; letter-spacing: -0.012em; overflow-wrap: anywhere; }
 .team main > h2 { margin-top: 1.5rem; }
 .team .lead { max-width: 62ch; }
@@ -62,7 +62,7 @@ input:not([type="radio"], [type="checkbox"]), select { min-height: 2.6rem; paddi
 .facts dd { overflow-wrap: anywhere; }
 
 .row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; }
-.row label { display: grid; gap: 0.3rem; }
+.row label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.3rem; min-width: 0; max-width: 100%; }
 .row .primary { min-height: 2.6rem; }
 .secret { display: grid; gap: 0.5rem; padding: 1.25rem; background: var(--plate); }
 .actions button + button { margin-left: 0.4rem; }
@@ -80,3 +80,24 @@ input:not([type="radio"], [type="checkbox"]), select { min-height: 2.6rem; paddi
   .team > header .brand { margin-right: auto; }
   .team > header nav { order: 1; width: 100%; }
 }
+
+.notice { max-width: 62ch; padding: 0.75rem 1rem; border-left: 4px solid var(--ink); background: var(--plate); }
+.decision { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1rem 2rem; padding: 1.25rem; border: 2px solid var(--ink); border-radius: 3px; background: #fff; }
+.decision > div:first-child { display: grid; gap: 0.35rem; flex: 1 1 24rem; min-width: 0; overflow-wrap: anywhere; }
+.choices { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.choices button { min-height: 2.75rem; }
+.sums { display: grid; gap: 1rem; margin: 0.75rem 0; }
+.sums > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem 2rem; padding: 1rem 0; border-block: 1px solid #c3d0ca; }
+.sums dt { color: var(--quiet); }
+.sums dd { margin: 0; }
+.sums dd:not(.note) { font-size: 1.9rem; font-weight: 640; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.refunds .id { font-size: 0.94rem; white-space: nowrap; }
+@media (max-width: 60rem) { .refunds .id { white-space: normal; overflow-wrap: anywhere; } }
+.story ol { display: grid; gap: 0.25rem; margin: 0.25rem 0 0.75rem; padding-left: 1.4rem; list-style: decimal; }
+.holds { display: grid; gap: 0.5rem; max-width: 62ch; margin-top: 1rem; }
+.holds ul { padding-left: 1.4rem; list-style: disc; }
+.play { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-bottom: 1.5rem; padding: 1.5rem; background: var(--plate); }
+.play .tick { display: flex; align-items: center; gap: 0.5rem; min-height: 2.6rem; }
+.play ol { display: grid; gap: 0.35rem; margin-top: 0.6rem; padding-left: 1.4rem; list-style: decimal; }
+.got { font-size: 1.35rem; font-weight: 640; font-variant-numeric: tabular-nums; }
+.got.wrong { color: var(--loss); }

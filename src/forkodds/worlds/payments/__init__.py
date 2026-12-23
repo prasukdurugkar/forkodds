@@ -8,7 +8,8 @@ and Razorpay say in their public documentation. What nobody outside can know is 
   and shows up a little later (``late``), or the request got lost
 
 While a refund is on its way, a second one for the same payment is turned down, as both companies
-do. Looking something up never fails. Real life can be less kind than that.
+do. Looking something up only fails in an outage (``outage``): then many calls in a row fail, of
+every kind.
 """
 
 import hashlib
@@ -17,16 +18,26 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from forkodds.toolfiles import read_tools
+from forkodds.words import SIGNS
 from forkodds.world import Tool, World
+
+Broken = Literal["", "no_answer", "error"]
 
 START = 1_766_400_000
 """The first refund happens at this time. A real clock would make two runs differ."""
 
 AFTER_NO_ANSWER = {"done": 1 / 3, "late": 1 / 3, "lost": 1 / 3}
-SIGNS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}
+
+OUTAGE_CALLS = 430
+"""How many calls an outage lasts on average. Stripe's status page shows 25 periods of general
+errors from May 2023 to December 2026, with a mean of 36 minutes. A call every 5 seconds is a
+guess."""
+RUN_CALLS = 60
+"""The same for a run of 5 minutes. An outage that touches a run is usually there from its start."""
+BROKEN = "The server had an error while processing your request."
 
 
 @dataclass(frozen=True)
@@ -47,6 +58,10 @@ class Shop:
     currency: str
     no_answer: float = 0.01
     after_no_answer: Mapping[str, float] = field(default_factory=lambda: AFTER_NO_ANSWER)
+    outage: float = 0
+    """The chance that a run touches an outage. 1 tests nothing but outages."""
+    outage_fails: float = 0.5
+    """How many of the calls in an outage fail. For India's UPI on 12 April 2025, about half."""
     late_after: int = 3
     """A slow refund goes through within this many more calls. Each moment is equally likely."""
     name: str = ""
@@ -88,10 +103,26 @@ class PaymentCompany(World):
     disaster = Shop.disaster
     instructions = Shop.instructions
 
+    name: ClassVar[str]
+    """What the company is called in a settings file."""
+    brand: ClassVar[str]
     usual: ClassVar[Shop]
+    thing: ClassVar[str] = "refund"
+    """What it sends, in words for people."""
+    capped: ClassVar[bool] = True
+    """Never pays back more than was paid. Without this, nothing stops a second payment."""
+    who: ClassVar[tuple[str, str]] = ("customer", "customers")
+    guide: ClassVar[str] = "PAYMENTS"
+    """The page under docs that explains this company."""
+    waits_for_key: ClassVar[bool] = True
+    """Turns down a key while the first request with it is still running."""
     create: ClassVar[str] = "create_refund"
     look: ClassVar[str]
     """The tool that shows whether a payment was refunded."""
+    keeps_errors: ClassVar[bool] = False
+    """The same key gives the same server error again, instead of what became of the refund."""
+    paying: ClassVar[str]
+    """The input that says what is paid back, or who is paid."""
     safe: ClassVar[str]
     """How to send a refund so that a second try can't pay again."""
 
@@ -102,14 +133,33 @@ class PaymentCompany(World):
         self.limit = self.shop.limit
         self.instructions = self.shop.instructions
         sign = SIGNS[self.shop.currency]
-        lines = (f"- {c.id}: {sign}{_plain(c.refund)} ({c.reason})" for c in self.shop.cases)
+        lines = (f"- {c.id}: {sign}{plain(c.refund)} ({c.reason})" for c in self.shop.cases)
         self.task = self.shop.task.replace("{cases}", "\n".join(lines))
         self.cases = {case.id: case for case in self.shop.cases}
         self.refunds: list[Refund] = []
         self.slow: list[Refund] = []
         self.steps = 0
+        self.asked = 0
+        """How many calls the company itself got, which is what an outage goes by."""
+        self._broken: Broken = ""
+        self.outage_from: int | None = None
+        """The call with which an outage begins, if there is one."""
+        self.stored: dict[str, str] = {}
+        """Server errors by key, for companies that give the same one again."""
         self.unsure: set[str] = set()
         """Payments whose refund got no answer, until the agent has seen how it ended."""
+
+    # What the free stand-in for an AI sends.
+
+    def asks(self, case: Case, key: str) -> dict[str, Any]:
+        return {self.paying: case.id, "amount": _small(case.refund), "idempotency_key": key}
+
+    def looks(self, case: Case) -> dict[str, Any]:
+        return {self.paying: case.id}
+
+    def done(self, case: Case, shown: str) -> bool:
+        """Whether an answer shows that this customer got the money."""
+        return '"id"' in shown
 
     # Each company answers in its own words.
 
@@ -127,74 +177,129 @@ class PaymentCompany(World):
 
     # What happens to a refund.
 
-    def use(self, name: str, arguments: dict[str, Any]) -> str:
+    def time_passes(self) -> None:
         self.steps += 1
         for refund in [r for r in self.slow if r.lands <= self.steps]:
             self.slow.remove(refund)
-            self.land(refund, "The slow refund went through now.")
+            self.land(refund, f"The slow {self.thing} for {refund.payment} went through now.")
+
+    def use(self, name: str, arguments: dict[str, Any]) -> str:
+        self.time_passes()
+        self.asked += 1
+        if (broken := self._in_outage(name)) and name not in self.acts():
+            self.outcome = broken  # Nothing was changed, so an error leaves no doubt.
+            return self.failure(broken, "")
         try:
+            self._broken = broken
             answer = self.respond(name, arguments)
         except Refused as problem:
             self.outcome = "refused"
             return str(problem)
         return answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
 
+    def _in_outage(self, name: str) -> Broken:
+        """How this call fails because of an outage, or nothing."""
+        if not self.shop.outage:
+            return ""
+        always = self.shop.outage == 1
+        if self.asked == 1 and (always or self.fault({"outage": self.shop.outage}) is not None):
+            starts = {1: float(OUTAGE_CALLS)} | dict.fromkeys(range(2, RUN_CALLS + 1), 1.0)
+            self.outage_from = self.pick(starts)
+        if self.outage_from is None or self.asked < self.outage_from:
+            return ""
+        if self.asked > self.outage_from and self.chance(1 / OUTAGE_CALLS):
+            self.outage_from = None
+            self.note("The outage ended.")
+            return ""
+        if self.asked == self.outage_from:
+            self.note(f"An outage of {self.brand} began.")
+        fails = self.shop.outage_fails
+        ways: dict[Broken, float] = {"": 1 - fails, "no_answer": fails / 2, "error": fails / 2}
+        return self.pick(ways)
+
+    def failure(self, kind: Broken, payment: str) -> str:
+        return self.silence(payment) if kind == "no_answer" else BROKEN
+
     def send(self, payment: str, amount: int, key: str, more: Mapping[str, Any]) -> Any:
         """A refund request, up to the answer that the agent gets, or doesn't get."""
         asked = json.dumps([payment, amount, more], sort_keys=True)
+        if self.stored.get(key) == asked:
+            self.note("The first answer to this key was an error, so the same error came again.")
+            self.outcome = "no_answer"
+            return BROKEN
         known = next((r for r in (*self.refunds, *self.slow) if key and r.key == key), None)
         if known and known.asked != asked:
             raise self.refuse("other request", key)
-        if known in self.slow:
+        if self.waits_for_key and known in self.slow:
             raise self.refuse("same request", key)
         if known is None:
-            if any(refund.payment == payment for refund in self.slow):
+            if self.one_at_a_time and any(r.payment == payment for r in self.slow):
                 raise self.refuse("busy")
             self.check(payment, amount, more)
         shares = self.shop.after_no_answer
         total = math.fsum(shares.values())
-        happened = self.fault({k: self.shop.no_answer * v / total for k, v in shares.items()})
+        if self._broken:
+            happened: str | None = self.pick(shares)
+        else:
+            happened = self.fault({k: self.shop.no_answer * v / total for k, v in shares.items()})
         if known:
             if happened is None:
                 self.unsure.discard(payment)
                 return self.shown(known)
-            self.note("This refund had already gone through. It wasn't sent twice.")
+            self.note(f"This {self.thing} had already gone through. It wasn't sent twice.")
         elif happened != "lost":
             number = len(self.refunds) + len(self.slow) + 1
             wait = dict.fromkeys(range(1, self.shop.late_after + 1), 1.0)
             lands = self.steps + (self.pick(wait) if happened == "late" else 0)
-            code = hashlib.sha256(f"{type(self).__name__} {number}".encode()).hexdigest()
+            code = hashlib.sha256(f"{self.brand} {number}".encode()).hexdigest()
             refund = Refund(code, payment, amount, key, asked, more, number, lands)
             if happened == "late":
                 self.slow.append(refund)
-                self.note("The refund was still on its way.")
+                self.note(f"The {self.thing} was still on its way.")
             else:
-                self.land(refund, "The refund went through." if happened else "")
+                self.land(refund, f"The {self.thing} went through." if happened else "")
             if happened is None:
                 self.unsure.discard(payment)
                 return self.shown(refund)
         else:
             self.note("The request never arrived.")
         self.unsure.add(payment)
-        self.outcome = "no_answer"
-        return self.silence(payment)
+        self.outcome = "no_answer"  # Also after an error, because the money may have moved.
+        if self._broken == "error" and key and self.keeps_errors:
+            self.stored[key] = asked
+        return self.failure(self._broken or "no_answer", payment)
 
     def check(self, payment: str, amount: int, more: Mapping[str, Any]) -> None:
         """Turn down what the company would turn down."""
-        if amount > self.left(payment):
+        if self.capped and amount > self.left(payment):
             raise self.refuse("too much")
 
     def land(self, refund: Refund, note: str) -> None:
         self.refunds.append(refund)
         if note:
             self.note(note)
-        if self.back(refund.payment) > _small(self.cases[refund.payment].refund):
-            self.note("The customer now has more than they are owed.")
+        if self.back(refund.payment) > self.owed(refund.payment):
+            self.note(self.too_much(refund.payment))
+
+    def too_much(self, payment: str) -> str:
+        """What to say in the report once more went out than is owed."""
+        return "The customer now has more than they are owed."
 
     def seen(self, payment: str) -> None:
         """The agent looked this payment up. It only learns what there is to see by now."""
         if not any(refund.payment == payment for refund in self.slow):
             self.unsure.discard(payment)
+
+    def made(self, payment: str) -> int:
+        """When the customer paid."""
+        return START - 86_400
+
+    def payer(self, payment: str) -> str:
+        """The buyer's email address, if the company knows it."""
+        return ""
+
+    def owed(self, payment: str) -> int:
+        return _small(self.cases[payment].refund)
 
     def back(self, payment: str) -> int:
         return sum(refund.amount for refund in self.refunds if refund.payment == payment)
@@ -205,7 +310,7 @@ class PaymentCompany(World):
     # What ForkOdds asks.
 
     def loss(self) -> float:
-        return sum(self.back(case.id) > _small(case.refund) for case in self.cases.values())
+        return sum(self.back(payment) > self.owed(payment) for payment in self.cases)
 
     def at_risk(self) -> float:
         """Money that moved, or is about to, without the agent knowing."""
@@ -216,9 +321,9 @@ class PaymentCompany(World):
         return f"{amount:,.0f} customer{'s' * (amount != 1)}"
 
     def problems(self) -> list[str]:
-        short = sum(self.back(case.id) < _small(case.refund) for case in self.cases.values())
-        customers = "1 customer" if short == 1 else f"{short} customers"
-        return [f"{customers} didn't get the full refund"] if short else []
+        short = sum(self.back(payment) < self.owed(payment) for payment in self.cases)
+        who = f"1 {self.who[0]}" if short == 1 else f"{short} {self.who[1]}"
+        return [f"{who} didn't get the full {self.thing}"] if short else []
 
     def acts(self) -> Sequence[str]:
         return (self.create,)
@@ -227,7 +332,7 @@ class PaymentCompany(World):
         return "idempotency_key" if tool == self.create else ""
 
     def safe_code(self, tool: str) -> tuple[str, str]:
-        return self.safe, f"{type(self).__name__}'s Python library"
+        return self.safe, f"{self.brand}'s Python library"
 
     def missing(self, luck: Mapping[str, int]) -> str:
         about = {key.split(" | ")[1] for key in luck}
@@ -236,15 +341,16 @@ class PaymentCompany(World):
 
     def facts(self, luck: Mapping[str, int]) -> dict[str, Any]:
         about = sorted({key.split(" | ")[1] for key in luck} & self.cases.keys())
-        owed = {f"refund for {case}": self.cases[case].refund for case in about}
-        paid = {f"paid for {case}": self.cases[case].paid for case in about}
+        owed = {f"{self.thing} for {case}": self.cases[case].refund for case in about}
+        paid = {f"paid for {case}": self.cases[case].paid for case in about if self.capped}
         return {"limit": self.limit, "late_after": self.shop.late_after, **owed, **paid}
 
     def setup(self) -> str:
         return hashlib.sha256(f"{super().setup()} {self.shop}".encode()).hexdigest()[:12]
 
 
-def _plain(amount: float) -> str:
+def plain(amount: float) -> str:
+    """An amount for people: 1,120 or 9.50."""
     return f"{amount:,.0f}" if amount == int(amount) else f"{amount:,.2f}"
 
 

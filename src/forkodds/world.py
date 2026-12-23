@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import (
     Annotated,
     Any,
+    ClassVar,
     Literal,
     Self,
     TypeVar,
@@ -59,6 +60,8 @@ class World:
     """The AI's system prompt. Can be replaced for each test."""
     limit: float = 1
     """A run is a disaster once ``loss`` reaches this."""
+    one_at_a_time: ClassVar[bool] = True
+    """A second action on a case is turned down while the first is still on its way."""
 
     boost: float = 0
     """Raises the chance that a call fails to at least this. ``weights`` corrects for it."""
@@ -125,6 +128,17 @@ class World:
         return False
 
     # Help people read the results.
+
+    def harms(self) -> list[str]:
+        """The kinds of harm that were done, in words such as "refunded the wrong customer"."""
+        return []
+
+    def pairs(self) -> list[tuple[str, bool, bool]]:
+        """What was made harder by luck, whether it was so this time, and whether harm was done.
+
+        Such as ``("the customer pushed", True, False)``. The report then compares the two.
+        """
+        return []
 
     def show(self, amount: float) -> str:
         """How to write an amount of loss, such as "₹10,000" or "3 servers"."""
@@ -223,6 +237,10 @@ class World:
         """Code that uses the tool safely, and what it is written for. For reports."""
         return "", ""
 
+    def check_code(self, tool: str) -> str:
+        """Code that refuses a wrong use of the tool, for reports. Empty for a general one."""
+        return ""
+
     def missing(self, luck: Mapping[str, int]) -> str:
         """A tool that saved bad luck is about, but that this world doesn't have any more."""
         tools = self.tools()
@@ -316,6 +334,11 @@ class Parameter:
     required: bool
 
 
+AskTool = Callable[[str, dict[str, Any]], tuple[str, str]]
+"""Uses a tool by its name, and gives its outcome and what it said."""
+WebAnswer = Callable[[AskTool, Mapping[str, str], Any], tuple[Any, int] | None]
+
+
 @dataclass(frozen=True)
 class Tool:
     """A tool as the AI sees it."""
@@ -331,6 +354,9 @@ class Tool:
     """Headers that hold an input, such as an idempotency key, for agents that use the route."""
     errors: Callable[[str], tuple[Any, int]] | None = field(default=None, hash=False)
     """How a real company's API would send this error: the body and the status."""
+    web: WebAnswer | None = field(default=None, hash=False)
+    """Answers the route itself, when one address does everything, as with GraphQL. It gets a way
+    to use the tools, the filled-in parts of the address, and the request."""
 
     @property
     def schema(self) -> dict[str, Any]:

@@ -42,6 +42,27 @@ forkodds test --ai pretend        # free, no key
 
 Then point your real agent at it. If it uses Stripe's or Razorpay's own Python library, you only change the address. [How to do it, and what the pretend ones do](https://github.com/prasukdurugkar/forkodds/blob/main/docs/PAYMENTS.md)
 
+More that is ready to use:
+
+| Your agent | Start with |
+|---|---|
+| Refunds or cancels Shopify orders | `forkodds init --for shopify` |
+| Sends payouts through Razorpay | `forkodds init --for razorpay-payouts` |
+| Answers support tickets, and decides what to refund | `forkodds init --for stripe --tickets` |
+| Is made with LangGraph, the OpenAI Agents SDK or the Vercel AI SDK | `forkodds init --example langgraph`, `openai-agents` or `vercel-ai` |
+
+[Shopify and payouts](https://github.com/prasukdurugkar/forkodds/blob/main/docs/SHOPIFY_AND_PAYOUTS.md), [support tickets](https://github.com/prasukdurugkar/forkodds/blob/main/docs/SUPPORT.md), [agent tools](https://github.com/prasukdurugkar/forkodds/blob/main/docs/AGENTS.md#popular-agent-tools)
+
+## Stop double refunds in real life
+
+`forkodds guard` stands between your agent and the real Stripe or Razorpay. No refund goes out twice, also when the company doesn't answer. A second refund, or one above your limit, waits until a person agrees. Try it with a pretend company, without a key:
+
+```
+forkodds guard --demo
+```
+
+In a stress test with Claude Haiku 5.5, 10 of 240 pretend days ended with a double refund. With the guard, the same agent had 0 of 240. [How it works, and what it doesn't do](https://github.com/prasukdurugkar/forkodds/blob/main/docs/GUARD.md)
+
 ## Use it on your own agent
 
 **1. Describe your tools.** In your agent's folder:

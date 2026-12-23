@@ -51,5 +51,5 @@ def connect(
     if not key:
         # Without this check the SDK would quietly use, and bill, any other sign-in it finds.
         raise CannotConnect(f"Put your Claude API key in the environment variable {CLAUDE_KEY}.")
-    with anthropic.Anthropic(api_key=key, max_retries=6, timeout=120) as sdk:
+    with anthropic.Anthropic(api_key=key, timeout=120) as sdk:
         yield ClaudeModel(sdk, name, effort)  # type: ignore[arg-type]

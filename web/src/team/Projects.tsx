@@ -70,7 +70,7 @@ export function ProjectPage({ name, person }: { name: string; person: Person }) 
   const latest = shown[0]!;
   return (
     <>
-      <p className="trail"><a href="#/">Projects</a></p>
+      <p className="trail"><a href="#/projects">Projects</a></p>
       <div className="title">
         <h1>{name}</h1>
         {branches.length > 1 && (

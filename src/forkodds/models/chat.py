@@ -2,7 +2,6 @@
 
 import copy
 import json
-import time
 from collections.abc import Callable, Sequence
 from types import TracebackType
 from typing import Any, Literal, Self
@@ -10,6 +9,7 @@ from typing import Any, Literal, Self
 import httpx
 
 from forkodds.agent import Call, Reply
+from forkodds.models.pace import Pace, TryAgain, check
 from forkodds.world import Tool, WorldError
 
 
@@ -68,11 +68,11 @@ class ChatModel(ChatFormat):
         temperature: float = 0.7,
         api_key: str | None = None,
         timeout: float = 300,
-        attempts: int = 4,
+        pace: Pace | None = None,
     ) -> None:
         self.name = name
         self._temperature = temperature
-        self._attempts = attempts
+        self._pace = pace or Pace(attempts=4)
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = httpx.Client(
             base_url=base_url if base_url.endswith("/") else base_url + "/",
@@ -107,21 +107,21 @@ class ChatModel(ChatFormat):
 
     def _post(self, body: dict[str, Any]) -> Any:
         """Retry when the server is busy or unreachable. Any other error is raised at once."""
-        for attempt in range(1, self._attempts + 1):
+
+        def attempt() -> Any:
             try:
                 response = self._http.post("chat/completions", json=body)
-            except httpx.TransportError as problem:
-                if attempt == self._attempts:
-                    raise ConnectionError(
-                        f"no answer from {self._http.base_url}. Is the AI server running?"
-                    ) from problem
-            else:
-                busy = response.status_code == 429 or response.status_code >= 500
-                if not busy or attempt == self._attempts:
-                    response.raise_for_status()
-                    return response.json()
-            time.sleep(2 ** (attempt - 1))
-        raise AssertionError("unreachable")
+            except httpx.TransportError:
+                silent = f"no answer from {self._http.base_url}. Is the AI server running?"
+                raise TryAgain(ConnectionError(silent)) from None
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as problem:
+                check(response, problem)
+                raise
+            return response.json()
+
+        return self._pace.send(attempt)
 
 
 def _is_call(call: object) -> bool:

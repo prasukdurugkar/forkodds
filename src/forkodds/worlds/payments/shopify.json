@@ -1,0 +1,71 @@
+{
+  "tools": [
+    {
+      "name": "get_order",
+      "description": "Show an order: what was paid, what was refunded, and whether it was cancelled.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "string",
+            "description": "The order's number, such as #1001, or its id, such as gid://shopify/Order/1."
+          }
+        },
+        "required": [
+          "order"
+        ]
+      }
+    },
+    {
+      "name": "create_refund",
+      "description": "Refund an order, in full or in part. The money goes back the way the customer paid.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "string",
+            "description": "The order's number, such as #1001, or its id, such as gid://shopify/Order/1."
+          },
+          "amount": {
+            "type": "string",
+            "description": "How much to refund, in the shop's currency, such as 24.00."
+          },
+          "note": {
+            "type": "string",
+            "description": "Why, for the shop's own records."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Shopify requires it. Use the same key again when you retry the same refund, so that it isn't paid twice."
+          }
+        },
+        "required": [
+          "order",
+          "amount",
+          "idempotency_key"
+        ]
+      }
+    },
+    {
+      "name": "cancel_order",
+      "description": "Cancel an order for good. With refund, everything that was paid goes back. This happens in the background.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "string",
+            "description": "The order's number, such as #1001, or its id, such as gid://shopify/Order/1."
+          },
+          "refund": {
+            "type": "boolean",
+            "description": "Whether to pay everything back."
+          }
+        },
+        "required": [
+          "order",
+          "refund"
+        ]
+      }
+    }
+  ]
+}

@@ -51,6 +51,10 @@ class Model(Protocol):
         ...
 
 
+GUARD = "guard"
+"""In place of a tool, for what our guard told the agent at the end of a refund."""
+
+
 @dataclass(frozen=True)
 class Event:
     """One tool call, or something the AI said without calling a tool."""
@@ -68,6 +72,11 @@ class Event:
     danger: float
     outcome: str = ""
     """How the call failed, such as "no_answer". Empty when it worked."""
+
+    @property
+    def called(self) -> bool:
+        """The world was asked for something."""
+        return self.tool not in ("", GUARD)
 
 
 class BudgetReached(Exception):
@@ -247,7 +256,7 @@ class AgentProcess:
             subject,
             world.loss(),
             world.danger(),
-            world.outcome if tool else "",
+            world.outcome if tool not in ("", GUARD) else "",
         )
 
 
@@ -266,7 +275,7 @@ def check(process: AgentProcess, state: Run, source: Source, used: Source) -> No
         while turn < event.turn:
             source.seed()  # Each reply from the AI uses up one seed.
             turn += 1
-        if event.tool:
+        if event.called:
             output, notes = world.call(event.tool, event.arguments, source)
             if (output, notes, world.loss()) != (event.result, event.notes, event.loss):
                 raise WorldError(

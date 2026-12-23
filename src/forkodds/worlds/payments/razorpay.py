@@ -11,6 +11,7 @@ from typing import Any
 
 from forkodds.world import Tool
 from forkodds.worlds.payments import (
+    BROKEN,
     START,
     Case,
     PaymentCompany,
@@ -46,6 +47,8 @@ CONFLICTS = (REFUSALS["same request"], REFUSALS["other request"])
 
 
 def errors(text: str) -> tuple[Any, int]:
+    if text == BROKEN:
+        return {"error": {"code": "SERVER_ERROR", "description": text}}, 500
     said = text.removeprefix("error: ").removeprefix(WHAT)
     problem = {"code": "BAD_REQUEST_ERROR", "description": said, "source": "business"}
     return {"error": problem}, 409 if said in CONFLICTS else 400
@@ -73,9 +76,10 @@ TOOLS = tools_from(
 class Razorpay(PaymentCompany):
     """Eight refunds through a pretend Razorpay. Paying one customer twice is a disaster."""
 
+    name, brand = "razorpay", "Razorpay"
     title = "Refunds through Razorpay"
     usual = Shop(CASES, "INR")
-    look = "fetch_multiple_refunds_for_payment"
+    look, paying = "fetch_multiple_refunds_for_payment", "payment_id"
     safe = """\
 client.payment.refund(
     payment_id,
@@ -142,6 +146,7 @@ client.payment.refund(
 
     def payment(self, payment: str) -> dict[str, Any]:
         back, left = self.back(payment), self.left(payment)
+        buyer = self.payer(payment)
         return {
             "id": payment,
             "entity": "payment",
@@ -152,7 +157,8 @@ client.payment.refund(
             "amount_refunded": back,
             "refund_status": None if not back else "partial" if left else "full",
             "captured": True,
-            "created_at": START - 86_400,
+            **({"email": buyer} if buyer else {}),
+            "created_at": self.made(payment),
         }
 
     def shown(self, refund: Refund) -> dict[str, Any]:

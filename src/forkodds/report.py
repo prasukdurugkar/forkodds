@@ -7,10 +7,13 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from forkodds.agent import GUARD
 from forkodds.study import Report, Story
 from forkodds.words import between, duration, how_soon, money, one_in
 
 ASSETS = Path(__file__).parent / "assets"
+LONG_ANSWER = 260
+"""An answer with more characters than this is folded."""
 FOLD = 3
 """This many routine steps in a row are folded away."""
 MOST_SQUARES = 5_000
@@ -121,7 +124,7 @@ def render(report: Report) -> str:
 <p class="lead">{escape(summary(report))}</p>
 {badge}
 {_rechecks(report)}
-{_stories(report)}
+{_harms(report)}{_stories(report)}
 {_advice(report)}
 {_ordinary(report)}
 {_forked(report)}
@@ -185,6 +188,8 @@ def _story(story: Story, first: bool) -> str:
         "loss": f"A run that lost {story.loss}",
         "ordinary": "An ordinary run",
     }[story.kind]
+    if story.harms:
+        title = f"A run that {' and '.join(dict.fromkeys(story.harms))}"
     # A run stops at the disaster, so work left undone there is nobody's mistake.
     problems = [] if story.kind == "disaster" else story.problems
     after = [*problems, *([story.stopped] if story.stopped else [])]
@@ -226,15 +231,30 @@ def _step(number: int, event: Mapping[str, Any], harm: bool) -> str:
     parts = []
     if event["said"]:
         parts.append(f'<p class="said">“{escape(event["said"])}”</p>')
-    if event["tool"]:
+    if event["tool"] == GUARD:
+        did, _, answer = event["result"].partition(": ")
+        parts.append(f"<p><b>The guard told the agent</b> {escape(did.replace('_', ' '))}</p>")
+        parts.append(f'<p class="saw">{escape(answer)}</p>')
+    elif event["tool"]:
         name = event["tool"].replace("_", " ").capitalize()
         parts.append(f"<p><b>{escape(name)}</b> {escape(_arguments(event))}</p>")
-        parts.append(f'<p class="saw">It was told: {escape(event["result"])}</p>')
+        parts.append(_told(event["result"]))
     elif not event["said"]:
         parts.append("<p>It said nothing and did nothing.</p>")
     style = "truth harm" if harm else "truth"
     parts += [f'<p class="{style}">In truth: {escape(note)}</p>' for note in event["notes"]]
     return f'<li><span class="n">{number}</span><div>{"".join(parts)}</div></li>'
+
+
+def _told(answer: str) -> str:
+    """A long answer, such as a whole order as JSON, is folded. The start of it shows what it is."""
+    if len(answer) <= LONG_ANSWER:
+        return f'<p class="saw">It was told: {escape(answer)}</p>'
+    start = escape(answer[: LONG_ANSWER // 2].rstrip())
+    return (
+        f'<details class="saw"><summary>It was told: <span>{start}… </span><u></u></summary>'
+        f"<p>{escape(answer)}</p></details>"
+    )
 
 
 def _arguments(event: Mapping[str, Any]) -> str:
@@ -288,6 +308,46 @@ def _ordinary(report: Report) -> str:
         f'<div class="squares" aria-hidden="true">{squares}</div><p class="keys">{keys}</p>'
         f"{careful}{other}</section>"
     )
+
+
+def _harms(report: Report) -> str:
+    """What went wrong, before the single runs that show how."""
+    kinds = "".join(
+        f"<li><b>{n} in {report.runs}</b> {escape(text)}</li>" for text, n in report.harms.items()
+    )
+    found = f'<h2>What went wrong</h2><ul class="found">{kinds}</ul>' if kinds else ""
+    pairs = _pairs(report)
+    return f"<section>{found}{pairs}</section>" if found or pairs else ""
+
+
+def _pairs(report: Report) -> str:
+    rows = "".join(
+        f"<li><b>{pair.harder_harmed} of {pair.harder}</b> cases went wrong when {escape(name)}"
+        f"</li><li><b>{pair.plain_harmed} of {pair.plain}</b> went wrong without that</li>"
+        for name, pair in report.pairs.items()
+    )
+    if not rows:
+        return ""
+    return (
+        '<h3 style="margin-top:1.6rem">What made it worse</h3>'
+        "<p>Luck decided in each run whether a case came in its harder form. Everything else about "
+        f'the case stayed the same.</p><ul class="found">{rows}</ul>'
+    )
+
+
+def what_went_wrong(report: Report) -> list[str]:
+    """Each kind of harm and what made it more common, in a line each."""
+    kinds = [f"In {n} of {report.runs} runs it {name}." for name, n in report.harms.items()]
+    return kinds + compare_pairs(report)
+
+
+def compare_pairs(report: Report) -> list[str]:
+    """How often harm was done with and without what made a case harder, in one sentence each."""
+    return [
+        f"When {name}, money went wrong in {pair.harder_harmed} of {pair.harder} cases. In the "
+        f"same cases without that, in {pair.plain_harmed} of {pair.plain}."
+        for name, pair in report.pairs.items()
+    ]
 
 
 def _forked(report: Report) -> str:

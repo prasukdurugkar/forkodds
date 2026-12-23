@@ -7,6 +7,8 @@ forkodds init --for stripe        # or: --for razorpay
 forkodds test --ai pretend        # free, no key
 ```
 
+Your agent uses [Shopify, or sends payouts through Razorpay](SHOPIFY_AND_PAYOUTS.md)? Those are there too. Does it [answer support tickets](SUPPORT.md), and decide by itself what to refund? There is a whole support desk for that.
+
 That already shows the problem. The pretend AI looks careful: when a refund gets no answer, it looks the refund up before it tries again. It still pays a customer twice in about 1 of 150 runs, although only 1 in 100 refund calls gets no answer. Now and then the first refund is only slow. The look shows nothing, and the second refund goes out too.
 
 ## What real Claude did
@@ -28,7 +30,7 @@ That already shows the problem. The pretend AI looks careful: when a refund gets
 
 These are few runs. They show that it happens with each of the three, not which model is best, and 0 of 60 doesn't mean never. The whole comparison cost $3.34.
 
-**At a normal failure rate, ordinary testing saw nothing.** We ran the same example as it comes, with Haiku 5.5 and 1 in 100 refund calls without an answer. In 50 ordinary runs, nobody was refunded twice. ForkOdds then played 300 more with extra failures, many of them copied from moments when trouble had begun, and 7 ended in a double refund. Corrected for that extra bad luck, it is about 1 in 330 days. The range is wide, 1 in 5,000 to 1 in 14, because 7 is few. This took 23 minutes and $0.43.
+**At a normal failure rate, ordinary testing saw nothing.** We ran the same example as it comes, with Haiku 5.5 and 1 in 100 refund calls without an answer. In 50 ordinary runs, nobody was refunded twice. ForkOdds then played 300 more with extra failures, many of them copied from moments when trouble had begun, and 7 ended in a double refund. Corrected for that extra bad luck, it is about 1 in 330 days. The range is wide, 1 in 5,000 to 1 in 14, because 7 is few. This took 23 minutes and $0.43. With version 0.4.0, which plays more days at the same time, the same test took 10 minutes and $0.44, and also gave about 1 in 330.
 
 **The library matters.** [`examples/stripe_agent`](../examples/stripe_agent) is the same agent with Stripe's library. In 50 ordinary and 420 forked runs, nobody was refunded twice. When a call gets no answer, Stripe's library sends it again by itself, with the same key, before the AI hears about it. Razorpay's Python library doesn't do that unless you turn it on, and it adds no key. This doesn't make Stripe's safe in every case: if the library gives up, the AI's next try gets a new key. That took 33 minutes and $0.50.
 
@@ -92,6 +94,8 @@ currency = "EUR"                                    # INR, USD, EUR or GBP
 no_answer = 0.004                                   # how often a refund call times out
 after_no_answer = { done = 5, late = 1, lost = 4 }  # what had really happened, as shares
 late_after = 3                                      # a late refund goes through within this many calls
+outage = "1/1900"                                   # how often a run touches an outage
+outage_fails = 0.5                                  # how many of the calls fail in one
 
 [[cases]]
 id = "pi_3Sqtvat9xIDfT5poBr9zSdWt"
@@ -122,15 +126,36 @@ Stripe's official MCP server has no tool of its own for refunds, and asks a pers
 
 - **How often a call gets no answer, and what had really happened.** Nobody outside can know this. The usual numbers here are made up.
 - **A slow refund can't be seen until it goes through.** This is where a careful agent gets fooled. If your payment company shows a refund the moment it arrives, set `late = 0`.
-- Failures don't come in groups. In a real outage, several calls in a row fail, which is harder on an agent.
-- Looking something up never fails.
+- Outside an outage, failures don't come in groups, and looking something up never fails.
+
+## Outages
+
+In an outage, many calls in a row fail, and lookups fail too. An agent that is careful on a normal day can't look any more, and starts to guess. Outages are off until you set `outage`:
+
+| `outage` | What you learn |
+|---|---|
+| `1` | How often it goes wrong when there is an outage |
+| `"1/1900"` | The odds for any run, with rare outages counted in |
+
+- **Where 1 in 1,900 comes from.** [Stripe's status page](https://www.stripestatus.com/history) shows 25 periods of general errors from May 2023 to December 2026, 36 minutes long on average. That is our own count. A run of five minutes would touch one of them 1 time in 1,900. Razorpay doesn't show its past outages in public.
+- **Where the half comes from.** On 12 April 2025, [about 50% of India's UPI payments](https://www.outlookmoney.com/banking/upi-outage-attributed-to-surge-in-api-calls-from-banks-says-npci) failed for nearly two hours. That was another system. Stripe doesn't say how many calls fail.
+- **How long it lasts** is about 430 calls. That is 36 minutes with one call every 5 seconds, and the 5 seconds are a guess.
+- Half of the failed calls get no answer, and half get a server error (status 500). After either, a refund may have gone through.
+- Stripe [gives the same error again](https://docs.stripe.com/error-low-level) to the same key, so trying again is safe but never tells the agent what happened. It has to look the refund up. The pretend Stripe does the same.
 
 ## How to make an agent safe
 
 Let your code make the key, not the AI, and make it from what is being refunded:
 
 ```python
-key = f"refund-{order_id}-{amount}"
+key = f"refund-{claim_id}"        # the number of the ticket or claim
 ```
 
-Every try for the same refund then has the same key, so the payment company can tell that it is the same one. An AI that makes up its own key may take a new one for the second try, or [the same one on another day](../examples/razorpay/README.md#two-things-to-watch). If one order can rightly get the same amount back twice, add the number of the claim.
+Every try for the same refund then has the same key, so the payment company can tell that it is the same one. An AI that makes up its own key may take a new one for the second try, or [the same one on another day](../examples/razorpay/README.md#two-things-to-watch).
+
+- **No claim numbers?** Use the order and the amount: `f"refund-{order_id}-{amount}"`. The same amount can then rightly be refunded only once for each order, as long as the company remembers the key.
+- **A key doesn't last forever.** Stripe may forget it after 24 hours, and Razorpay doesn't say when it does. If your agent can come back to a refund days later, keep your own list of what was refunded.
+- **Only partial refunds can double.** Both companies refuse to pay back more than was paid.
+- **Stripe can ask a person.** Its [approvals](https://docs.stripe.com/account/approvals) hold refunds made with a key that belongs to an agent.
+
+[The guard](GUARD.md) does all of this for you: the key, the list, and asking a person.

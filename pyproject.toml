@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Software Development :: Testing",
     "Typing :: Typed",
 ]
-dependencies = ["anthropic>=2.25", "httpx>=0.28", "numpy>=2.0", "scipy>=1.14", "starlette>=0.45", "uvicorn>=0.34"]
+dependencies = ["anthropic>=2.25", "graphql-core>=3.2.6", "httpx>=0.28", "numpy>=2.0", "scipy>=1.14", "starlette>=0.45", "uvicorn>=0.34"]
 
 [project.urls]
 Homepage = "https://prasukdurugkar.github.io/forkodds/"
@@ -41,8 +41,11 @@ forkodds = "forkodds.cli:main"
 packages = ["src/forkodds"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"examples/stripe_agent/agent.py" = "forkodds/examples/stripe_agent/agent.py"
-"examples/razorpay_agent/agent.py" = "forkodds/examples/razorpay_agent/agent.py"
+"examples/stripe_agent" = "forkodds/examples/stripe_agent"
+"examples/razorpay_agent" = "forkodds/examples/razorpay_agent"
+"examples/langgraph_agent" = "forkodds/examples/langgraph_agent"
+"examples/openai_agents" = "forkodds/examples/openai_agents"
+"examples/vercel_ai" = "forkodds/examples/vercel_ai"
 
 [tool.ruff]
 line-length = 100

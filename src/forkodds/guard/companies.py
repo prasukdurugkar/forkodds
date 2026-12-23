@@ -1,0 +1,367 @@
+"""What the guard has to know about each payment company.
+
+The rules for repeated requests come from the companies' public documentation:
+
+- Stripe keeps a key for at least 24 hours. The same key then gives the first answer again, even
+  when that was an error 500.
+- Razorpay doesn't say how long it keeps a key. It also refuses a second refund of a payment with
+  the same receipt, so the guard sends both.
+"""
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from typing import Any, ClassVar
+from urllib.parse import parse_qsl, quote, urlencode
+
+STAMP = "forkodds_guard"
+"""The note on every refund that says which entry of the guard it belongs to."""
+CLAIM = "claim"
+"""The note in which an agent can say which claim a refund is for."""
+MOST_LISTED = 100
+ID = r"[A-Za-z0-9_]{1,100}"
+
+
+class BadRequest(Exception):
+    """The agent asked for something that the guard doesn't pass on. It sees the text."""
+
+
+@dataclass(frozen=True)
+class Call:
+    """A request to the payment company, without the secret key."""
+
+    method: str
+    path: str
+    query: str = ""
+    body: bytes = b""
+    kind: str = ""
+    """The content type of the body."""
+    headers: Mapping[str, str] = field(default_factory=dict)
+    within: float = 15
+    """In seconds. How long to wait for the answer."""
+
+
+@dataclass(frozen=True)
+class Answer:
+    status: int
+    body: Any
+    headers: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Asked:
+    """A refund that an agent asked for."""
+
+    payment: str
+    amount: int | None
+    """In the smallest unit, such as cents. None means everything that is left."""
+    more: Mapping[str, Any]
+    """The other parts of the request, passed on as they are."""
+    claim: str = ""
+    """The company's own number for why the money goes back, such as a support ticket. Two refunds
+    of the same amount with different claims are different refunds."""
+    account: str = ""
+    """Platforms act for other companies, which each have an account."""
+
+
+@dataclass(frozen=True)
+class Payment:
+    """What the company says about a payment."""
+
+    id: str
+    paid: int
+    currency: str
+    made: float
+    refunds: tuple[Mapping[str, Any], ...]
+    """Those that weren't turned down, whoever sent them."""
+
+    @property
+    def back(self) -> int:
+        return sum(int(refund.get("amount") or 0) for refund in self.refunds)
+
+    @property
+    def left(self) -> int:
+        return max(0, self.paid - self.back)
+
+
+class Company:
+    """One payment company. Everything here is about its requests, never about our rules."""
+
+    name: ClassVar[str]
+    address: ClassVar[str]
+    key_names: ClassVar[tuple[str, ...]]
+    """The environment variables with the real key."""
+    remembers: ClassVar[float]
+    """For how many seconds a repeated key is certainly recognised."""
+    account_header: ClassVar[str]
+    passed_on: ClassVar[tuple[str, ...]] = ()
+    """Headers of the agent that the company may see."""
+    lookups: ClassVar[tuple[str, ...]]
+    """What an agent may read."""
+    creates: ClassVar[re.Pattern[str]]
+    smallest: ClassVar[int] = 1
+
+    def authorization(self, keys: Mapping[str, str]) -> tuple[str, str]:
+        """The name and password for the company."""
+        raise NotImplementedError
+
+    def may_read(self, path: str) -> bool:
+        return any(re.fullmatch(pattern, path) for pattern in self.lookups)
+
+    def asked(self, path: str, body: bytes, kind: str, headers: Mapping[str, str]) -> Asked:
+        raise NotImplementedError
+
+    def find(self, payment: str) -> Call:
+        """Look a payment up by any of its names."""
+        raise NotImplementedError
+
+    def refunds_of(self, payment: str) -> Call:
+        raise NotImplementedError
+
+    def read_payment(self, found: Mapping[str, Any]) -> Payment:
+        """Without its refunds, which need another request."""
+        raise NotImplementedError
+
+    def items(self, listed: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+        raise NotImplementedError
+
+    def create(self, payment: str, amount: int, more: Mapping[str, Any], key: str) -> Call:
+        raise NotImplementedError
+
+    def stamp_of(self, refund: Mapping[str, Any]) -> str:
+        raise NotImplementedError
+
+    def claim_of(self, refund: Mapping[str, Any]) -> str:
+        """The claim that a refund on the company's list is for."""
+        raise NotImplementedError
+
+    def moved(self, refund: Mapping[str, Any]) -> bool:
+        """The money moved, or still will. A failed or cancelled refund leaves it where it was."""
+        return refund.get("status") not in ("failed", "canceled", "cancelled")
+
+    def holds(self, answer: Answer) -> str:
+        """Where to look when the company itself waits for a person, and sends it afterwards."""
+        return ""
+
+    def refusal(self, text: str, code: str, status: int) -> Answer:
+        """Say no in the company's own format, so that its library shows the agent the text."""
+        raise NotImplementedError
+
+    def on_account(self, call: Call, account: str) -> Call:
+        if not account:
+            return call
+        return replace(call, headers={**call.headers, self.account_header: account})
+
+    def account(self, headers: Mapping[str, str]) -> str:
+        account = headers.get(self.account_header.lower(), "")
+        if account and not re.fullmatch(ID, account):
+            raise BadRequest(f"{self.account_header} is not an account id.")
+        return account
+
+
+def amount_from(given: dict[str, Any]) -> int | None:
+    """Take the amount out of a request. Only a missing one means everything that is left: an agent
+    that leaves it blank made a mistake, and would send back the whole payment."""
+    if "amount" not in given:
+        return None
+    text = str(amount := given.pop("amount"))
+    if isinstance(amount, bool) or not re.fullmatch(r"[0-9]{1,12}", text):
+        raise BadRequest("amount must be a whole number in the smallest unit, such as cents.")
+    return int(text)
+
+
+def claim_from(given: Any) -> str:
+    return str(given or "").strip()[:200]
+
+
+def _payment_id(given: str) -> str:
+    if not re.fullmatch(ID, given):
+        raise BadRequest(f"“{given[:100]}” is not the id of a payment.")
+    return given
+
+
+class Stripe(Company):
+    name = "Stripe"
+    address = "https://api.stripe.com"
+    key_names = ("STRIPE_API_KEY",)
+    remembers = 23 * 3600.0  # An hour less than Stripe promises.
+    account_header = "Stripe-Account"
+    passed_on = ("Stripe-Version",)
+    lookups = (
+        r"/v1/refunds",
+        rf"/v1/refunds/{ID}",
+        rf"/v1/payment_intents/{ID}",
+        rf"/v1/charges/{ID}",
+    )
+    creates = re.compile(r"/v1/refunds")
+    may_send: ClassVar[tuple[str, ...]] = (
+        "payment_intent", "charge", "amount", "reason", "refund_application_fee",
+        "reverse_transfer",
+    )  # fmt: skip
+
+    def authorization(self, keys: Mapping[str, str]) -> tuple[str, str]:
+        return keys["STRIPE_API_KEY"], ""
+
+    def asked(self, path: str, body: bytes, kind: str, headers: Mapping[str, str]) -> Asked:
+        if body and "x-www-form-urlencoded" not in kind:
+            raise BadRequest("Send this request as a form, as Stripe's own libraries do.")
+        try:
+            pairs = parse_qsl(body.decode(), keep_blank_values=True, strict_parsing=bool(body))
+        except ValueError:
+            raise BadRequest("The form can't be read.") from None
+        given: dict[str, str] = {}
+        for key, value in pairs:
+            known = key in self.may_send or re.fullmatch(r"metadata\[[^\[\]]{1,40}\]", key)
+            if re.fullmatch(r"expand\[\d*\]", key):
+                continue  # Only changes how much the answer says.
+            if not known:
+                raise BadRequest(f"The guard doesn't pass on {key[:60]}.")
+            if key in given:
+                raise BadRequest(f"{key} is there twice.")
+            given[key] = value
+        payment = given.pop("payment_intent", "") or given.get("charge", "")
+        given.pop("charge", None)
+        if not payment:
+            raise BadRequest("Say which payment_intent or charge to refund.")
+        given.pop(f"metadata[{STAMP}]", None)
+        amount = amount_from(given)
+        claim = claim_from(given.get(f"metadata[{CLAIM}]"))
+        return Asked(_payment_id(payment), amount, given, claim, self.account(headers))
+
+    def find(self, payment: str) -> Call:
+        kind = "payment_intents" if payment.startswith("pi_") else "charges"
+        return Call("GET", f"/v1/{kind}/{payment}")
+
+    def refunds_of(self, payment: str) -> Call:
+        kind = "payment_intent" if payment.startswith("pi_") else "charge"
+        return Call("GET", "/v1/refunds", urlencode({kind: payment, "limit": MOST_LISTED}))
+
+    def read_payment(self, found: Mapping[str, Any]) -> Payment:
+        # A charge usually belongs to a payment intent. Both names must lead to the same entry.
+        whole = found.get("object") == "payment_intent"
+        id = found["id"] if whole else found.get("payment_intent") or found["id"]
+        paid = found.get("amount_received" if whole else "amount_captured") or 0
+        currency = str(found["currency"]).upper()
+        return Payment(str(id), int(paid), currency, float(found.get("created") or 0), ())
+
+    def items(self, listed: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+        return list(listed["data"])
+
+    def create(self, payment: str, amount: int, more: Mapping[str, Any], key: str) -> Call:
+        kind = "payment_intent" if payment.startswith("pi_") else "charge"
+        form = {kind: payment, "amount": amount, **more, f"metadata[{STAMP}]": key}
+        kind_of_body = "application/x-www-form-urlencoded"
+        headers = {"Idempotency-Key": key}
+        return Call("POST", "/v1/refunds", "", urlencode(form).encode(), kind_of_body, headers)
+
+    def stamp_of(self, refund: Mapping[str, Any]) -> str:
+        return str((refund.get("metadata") or {}).get(STAMP, ""))
+
+    def claim_of(self, refund: Mapping[str, Any]) -> str:
+        return claim_from((refund.get("metadata") or {}).get(CLAIM))
+
+    def holds(self, answer: Answer) -> str:
+        # Stripe has its own rules for keys that are marked as an agent's. The documentation names
+        # this error, but not the exact place of the name.
+        if 400 <= answer.status < 500 and '"approval_required"' in json.dumps(answer.body):
+            return "Settings, Approvals"
+        return ""
+
+    def refusal(self, text: str, code: str, status: int) -> Answer:
+        problem = {"message": text, "type": "invalid_request_error", "code": code}
+        # Stripe's libraries send some failed requests again by themselves, unless told not to.
+        return Answer(status, {"error": problem}, {"Stripe-Should-Retry": "false"})
+
+
+class Razorpay(Company):
+    name = "Razorpay"
+    address = "https://api.razorpay.com"
+    key_names = ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET")
+    remembers = 23 * 3600.0
+    account_header = "X-Razorpay-Account"
+    lookups = (
+        rf"/v1/payments/{ID}",
+        rf"/v1/payments/{ID}/refunds",
+        rf"/v1/payments/{ID}/refunds/{ID}",
+        r"/v1/refunds",
+        rf"/v1/refunds/{ID}",
+        rf"/v1/orders/{ID}",
+        rf"/v1/orders/{ID}/payments",
+    )
+    creates = re.compile(rf"/v1/payments/({ID})/refund")
+    smallest = 100
+    may_send: ClassVar[tuple[str, ...]] = ("amount", "speed", "notes", "receipt")
+
+    def authorization(self, keys: Mapping[str, str]) -> tuple[str, str]:
+        return keys["RAZORPAY_KEY_ID"], keys["RAZORPAY_KEY_SECRET"]
+
+    def asked(self, path: str, body: bytes, kind: str, headers: Mapping[str, str]) -> Asked:
+        found = self.creates.fullmatch(path)
+        assert found
+        given: Any = {}
+        if body.strip():
+            try:
+                if "x-www-form-urlencoded" in kind:
+                    given = dict(parse_qsl(body.decode(), keep_blank_values=True))
+                else:
+                    given = json.loads(body)
+            except ValueError:
+                raise BadRequest("The request is not valid JSON.") from None
+        if not isinstance(given, dict):
+            raise BadRequest("The request must be a JSON object.")
+        for key in given:
+            if key not in self.may_send:
+                raise BadRequest(f"The guard doesn't pass on {str(key)[:60]}.")
+        amount = amount_from(given)
+        notes = given.get("notes") or {}
+        if not isinstance(notes, dict):
+            raise BadRequest("notes must be an object.")
+        more = {key: value for key, value in given.items() if value not in (None, "", {}, [])}
+        if len(notes) > 14:
+            raise BadRequest("The guard needs one of the 15 notes, so send at most 14.")
+        claim = claim_from(notes.get(CLAIM))
+        return Asked(_payment_id(found[1]), amount, more, claim, self.account(headers))
+
+    def find(self, payment: str) -> Call:
+        return Call("GET", f"/v1/payments/{quote(payment)}")
+
+    def refunds_of(self, payment: str) -> Call:
+        return Call("GET", f"/v1/payments/{quote(payment)}/refunds", f"count={MOST_LISTED}")
+
+    def read_payment(self, found: Mapping[str, Any]) -> Payment:
+        paid = int(found["amount"]) if found.get("status") in ("captured", "refunded") else 0
+        made = float(found.get("created_at") or 0)
+        return Payment(str(found["id"]), paid, str(found["currency"]).upper(), made, ())
+
+    def items(self, listed: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+        return list(listed["items"])
+
+    def create(self, payment: str, amount: int, more: Mapping[str, Any], key: str) -> Call:
+        # A receipt of the agent itself is kept as a note, because the guard's stops repeats.
+        given = dict(more)
+        notes = dict(given.pop("notes", None) or {})
+        own = given.pop("receipt", None)
+        if own and len(notes) < 14:
+            notes.setdefault("receipt", str(own)[:256])
+        body = {"amount": amount, **given, "receipt": key, "notes": {**notes, STAMP: key}}
+        text = json.dumps(body, ensure_ascii=False).encode()
+        path = f"/v1/payments/{quote(payment)}/refund"
+        return Call("POST", path, "", text, "application/json", {"X-Refund-Idempotency": key})
+
+    def stamp_of(self, refund: Mapping[str, Any]) -> str:
+        notes = refund.get("notes")
+        stamp = notes.get(STAMP, "") if isinstance(notes, Mapping) else ""
+        return str(stamp or refund.get("receipt") or "")
+
+    def claim_of(self, refund: Mapping[str, Any]) -> str:
+        notes = refund.get("notes")
+        return claim_from(notes.get(CLAIM)) if isinstance(notes, Mapping) else ""
+
+    def refusal(self, text: str, code: str, status: int) -> Answer:
+        # Razorpay's library only knows a few codes, and hides the text of any other.
+        problem = {"code": "BAD_REQUEST_ERROR", "description": text, "reason": code}
+        return Answer(status, {"error": {**problem, "source": "guard", "metadata": {}}})
+
+
+COMPANIES: dict[str, type[Company]] = {"stripe": Stripe, "razorpay": Razorpay}

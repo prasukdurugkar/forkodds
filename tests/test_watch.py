@@ -269,6 +269,18 @@ def test_an_ai_provider_that_calls_tools_itself_is_stopped_before_it_does(
     assert process.spent == 0
 
 
+def test_a_conversation_kept_at_openai_is_refused(gateway: Gateway) -> None:
+    def run(connection: Connection) -> None:
+        body = {"input": "Go", "conversation": "conv_1"}
+        httpx.post(f"{connection.openai_url}/responses", json=body, timeout=30)
+
+    make = lambda: ScenarioWorld(world())  # noqa: E731
+    process = LiveProcess(make, FunctionAgent("agent", run), Asking(), gateway)
+    with pytest.raises(WorldError, match="conversation_id"):
+        study(process, Plan(5, repeats=0), 1)
+    assert process.spent == 0
+
+
 def test_a_silent_webhook_gets_fitting_advice(gateway: Gateway) -> None:
     make = lambda: ScenarioWorld(world())  # noqa: E731
     process = LiveProcess(make, WebhookAgent("http://127.0.0.1:9/run"), Asking(), gateway)

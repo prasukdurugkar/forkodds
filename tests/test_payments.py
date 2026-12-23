@@ -17,7 +17,7 @@ from forkodds.project import read_project
 from forkodds.study import Plan, study
 from forkodds.wizard import write_payment_settings
 from forkodds.world import World, WorldError
-from forkodds.worlds import PAYMENTS, READY_MADE
+from forkodds.worlds import COMPANIES, PAYMENTS, READY_MADE
 from forkodds.worlds.payments import PaymentCompany
 from forkodds.worlds.payments.robot import careless
 
@@ -282,12 +282,13 @@ def file(tmp_path: Path) -> Path:
     return tmp_path / "forkodds.toml"
 
 
+@pytest.mark.parametrize("company", COMPANIES)
 def test_one_command_writes_settings_that_work(company: str, file: Path) -> None:
     said = write_payment_settings(file, company)
     assert "forkodds test --ai pretend" in said
     world = read_project(file).make_world()
     assert isinstance(world, PaymentCompany)
-    assert world.shop.cases == PAYMENTS[company].usual.cases
+    assert world.shop.cases == COMPANIES[company].usual.cases
     with pytest.raises(WorldError, match="already exists"):
         write_payment_settings(file, company)
 

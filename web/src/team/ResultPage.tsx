@@ -18,7 +18,7 @@ export function ResultPage({ id, person }: { id: string; person: Person }) {
   return (
     <>
       <p className="trail">
-        <a href="#/">Projects</a> / <a href={link("projects", data.project)}>{data.project}</a>
+        <a href="#/projects">Projects</a> / <a href={link("projects", data.project)}>{data.project}</a>
       </p>
       <h1>{data.headline}</h1>
       {data.judgement && <p className={`judgement ${data.verdict}`}>{data.judgement}</p>}

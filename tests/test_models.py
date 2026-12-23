@@ -128,7 +128,7 @@ def test_a_chat_model_gets_tools_and_results_in_its_own_format() -> None:
 def test_a_busy_server_is_retried_and_a_bad_request_is_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("forkodds.models.chat.time.sleep", lambda seconds: None)
+    monkeypatch.setattr("forkodds.models.pace.time.sleep", lambda seconds: None)
     statuses = [503, 429, 200, 400]
     seen: list[int] = []
 

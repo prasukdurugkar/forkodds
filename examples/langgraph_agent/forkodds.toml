@@ -1,0 +1,23 @@
+# Tests agent.py with a pretend Stripe. No money moves, and no Stripe account is needed.
+# Install what it uses with: pip install langchain langchain-anthropic stripe
+# Put your Claude key in FORKODDS_CLAUDE_KEY, and run this in this folder: forkodds test
+
+[job]
+world = "stripe"
+
+[agent]
+start = "python agent.py"
+prices = "claude-haiku-5-5"
+
+[agent.environment]
+STRIPE_API_BASE = "{api_url}"
+STRIPE_API_KEY = "sk_test_pretend"  # Made up. The pretend Stripe takes any key.
+
+[payments]
+no_answer = 0.01
+
+[test]
+runs = 50
+forks = 30
+repeats = 5
+max_dollars = 1

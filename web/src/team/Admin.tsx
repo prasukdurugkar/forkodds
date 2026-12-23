@@ -9,7 +9,7 @@ const ROLES: Record<Role, string> = {
 };
 
 /** Run a change, show what went wrong, and refresh. */
-function useChange(reload: () => Promise<void>) {
+export function useChange(reload: () => Promise<void>) {
   const [problem, setProblem] = useState("");
   const change = async <T,>(work: () => Promise<T>): Promise<T | null> => {
     setProblem("");

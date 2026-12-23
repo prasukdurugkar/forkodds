@@ -20,6 +20,7 @@ from forkodds.failures import FOLDER as FAILURES
 from forkodds.failures import SavedFailure, check_again, load_failures, save_failures
 from forkodds.files import load_world
 from forkodds.models import CLAUDE_KEY, PRETEND, CannotConnect
+from forkodds.myagent import READY_AGENTS, make_example
 from forkodds.project import (
     DEFAULT_AI,
     SETTINGS,
@@ -27,18 +28,18 @@ from forkodds.project import (
     Project,
     TestSettings,
     open_agent,
-    read_odds,
     read_project,
 )
-from forkodds.report import headline, summary, verdict, write
-from forkodds.settings import read_toml
+from forkodds.report import headline, summary, verdict, what_went_wrong, write
+from forkodds.settings import read_odds, read_toml
 from forkodds.study import Progress, Report, study
 from forkodds.versions import Comparison, compare
 from forkodds.words import money
 from forkodds.world import World, WorldError, describe
-from forkodds.worlds import PAYMENTS, READY_MADE
+from forkodds.worlds import COMPANIES, READY_MADE
 from forkodds.worlds.payments import PaymentCompany
 from forkodds.worlds.refunds import RefundDesk
+from forkodds.worlds.support import DESKS
 
 STARTER = Path(__file__).parent / "worlds" / "starter.py"
 EXIT_CODES = {None: 0, "pass": 0, "fail": 1, "unsure": 2}
@@ -89,7 +90,13 @@ def _parser() -> argparse.ArgumentParser:
     init = commands.add_parser("init", help="set up ForkOdds for your own agent")
     init.add_argument("--tools", type=Path, help="your agent's tool list, in JSON, or OpenAPI")
     init.add_argument(
-        "--for", dest="company", choices=PAYMENTS, help="your agent sends refunds through this"
+        "--for", dest="company", choices=COMPANIES, help="your agent sends money through this"
+    )
+    init.add_argument(
+        "--tickets", action="store_true", help="it also answers support tickets. Needs --for"
+    )
+    init.add_argument(
+        "--example", choices=READY_AGENTS, help="copy a small agent that works, with its settings"
     )
     init.add_argument("--file", type=Path, default=Path(SETTINGS), help=f"where ({SETTINGS})")
     init.set_defaults(run=_init)
@@ -133,6 +140,9 @@ def _parser() -> argparse.ArgumentParser:
         help="an earlier report (.json), or a branch on the team dashboard. The test fails if "
         "the agent got worse",
     )
+    test.add_argument(
+        "--without-guard", action="store_true", help="leave the [guard] part of the settings out"
+    )
     test.add_argument("--send", action="store_true", help="send the result to the team dashboard")
     test.set_defaults(run=_test)
 
@@ -153,7 +163,7 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--temperature", type=float, help="not used by Claude (0.7)")
         command.add_argument("--max-dollars", type=_amount, help="spending limit (1)")
         command.add_argument("--max-tokens", type=_amount, help="limit when prices aren't known")
-        command.add_argument("--workers", type=int, help="runs at the same time (4)")
+        command.add_argument("--workers", type=int, help="runs at the same time (chosen for you)")
 
     save = commands.add_parser("save", help="save the disasters in a report, to test them again")
     save.add_argument("report", type=Path, help="the .json file next to a report")
@@ -169,11 +179,26 @@ def _parser() -> argparse.ArgumentParser:
     new.add_argument("file", type=Path, help="for example my_world.py")
     new.set_defaults(run=_new)
 
+    guard = commands.add_parser(
+        "guard", help="keep your real agent from refunding twice, and ask a person when unsure"
+    )
+    guard.add_argument("settings", nargs="?", type=Path, help=f"a file with [guard] ({SETTINGS})")
+    guard.add_argument(
+        "--demo",
+        nargs="?",
+        const="razorpay",
+        choices=["razorpay", "stripe"],
+        help="try it with a pretend company: no key, no money",
+    )
     team = commands.add_parser("team", help="run the dashboard that a team shares")
-    team.add_argument("--data", type=Path, default=Path("forkodds-team"), help="where to keep data")
-    team.add_argument("--host", default="127.0.0.1", help="0.0.0.0 lets other computers in")
-    team.add_argument("--port", type=int, default=8318)
-    team.add_argument("--https", action="store_true", help="people reach it over https")
+    for command in (guard, team):
+        command.add_argument(
+            "--data", type=Path, default=Path("forkodds-team"), help="where to keep data"
+        )
+        command.add_argument("--host", default="127.0.0.1", help="0.0.0.0 lets other computers in")
+        command.add_argument("--port", type=int, default=8318)
+        command.add_argument("--https", action="store_true", help="people reach it over https")
+    guard.set_defaults(run=_guard)
     team.add_argument("--back-up", type=Path, metavar="FILE", help="copy all data to a file")
     team.add_argument("--restore", type=Path, metavar="FILE", help="put a copy back")
     team.add_argument("--new-link", metavar="EMAIL", help="a link to choose a new password")
@@ -210,12 +235,28 @@ def _amount(text: str) -> float:
 def _init(arguments: argparse.Namespace) -> int:
     from forkodds.wizard import write_payment_settings, write_settings
 
+    if arguments.example:
+        return _init_example(arguments.example)
     if arguments.company:
         if arguments.tools:
             raise UsageError("--for brings its own tools. Leave out --tools.")
-        print(write_payment_settings(arguments.file, arguments.company))
+        company, tickets = arguments.company, arguments.tickets
+        if tickets and company not in DESKS:
+            raise UsageError(f"--tickets only works with --for {' or '.join(DESKS)}.")
+        print(write_payment_settings(arguments.file, company, tickets=tickets))
         return 0
+    if arguments.tickets:
+        raise UsageError("--tickets needs the payment company: --for stripe, or --for razorpay")
     print(write_settings(arguments.file, arguments.tools))
+    return 0
+
+
+def _init_example(name: str) -> int:
+    folder = make_example(Path(), name, settings=True)
+    notes = (folder / SETTINGS).read_text(encoding="utf-8").splitlines()[:3]
+    print(f"Created {folder}.\n")
+    print("\n".join(line.removeprefix("# ") for line in notes))
+    print(f"\nFirst go to its folder: cd {folder}")
     return 0
 
 
@@ -329,7 +370,7 @@ def _project(arguments: argparse.Namespace) -> Project:
         test = replace(
             test, max_dollars=chosen.get("max_dollars"), max_tokens=chosen.get("max_tokens")
         )
-    if test.workers < 1:
+    if test.workers is not None and test.workers < 1:
         raise UsageError("--workers must be at least 1")
     try:
         _ = test.plan
@@ -342,7 +383,8 @@ def _project(arguments: argparse.Namespace) -> Project:
     changes = {
         key: given[key] for key in ("url", "effort", "temperature") if given[key] is not None
     }
-    return replace(project, agent=replace(agent, **changes), test=test)
+    guard = None if given.get("without_guard") or agent.kind == "ai" else project.guard
+    return replace(project, agent=replace(agent, **changes), test=test, guard=guard)
 
 
 def _instructions(arguments: argparse.Namespace) -> str | None:
@@ -386,8 +428,8 @@ def _test(arguments: argparse.Namespace) -> int:
                 saved.append(failure)
         if saved:
             print(f"Checking {len(saved)} saved failures", file=sys.stderr, flush=True)
-            rechecks = check_again(process, saved, test.failure_runs, test.seed, test.workers)
-        report = study(process, test.plan, test.seed, test.workers, _show_progress)
+            rechecks = check_again(process, saved, test.failure_runs, test.seed, project.workers)
+        report = study(process, test.plan, test.seed, project.workers, _show_progress)
     report.rechecks = rechecks
     if others:
         names = ", ".join(sorted({f"“{failure.world}”" for failure in others}))
@@ -395,6 +437,12 @@ def _test(arguments: argparse.Namespace) -> int:
             f"Not checked: saved failures from {names} ({len(others)}). If this is the "
             f'same project under a new name, change "world" in the files in {FAILURES} to '
             f"“{report.world}”."
+        )
+    if project.guard:
+        report.remarks.append(
+            f"The guard for {project.guard.make_company().name} stood in front of the agent, with "
+            "the rules in your settings. These odds are only right if it does in real life too. "
+            "Without it: forkodds test --without-guard"
         )
     if not_compared:
         report.remarks.append(not_compared)
@@ -457,6 +505,8 @@ def _save_report(report: Report, wanted: Path | None) -> Path:
 
 def _print_result(report: Report, comparison: Comparison | None) -> None:
     print(f"\n{headline(report)}\n{summary(report)}")
+    if found := what_went_wrong(report):
+        print("\n" + "\n".join(f"- {line}" for line in found))
     for recheck in report.rechecks:
         print(f"Saved failure {recheck.name}: {recheck.text}")
     judged = verdict(report)
@@ -569,7 +619,7 @@ def _serve(arguments: argparse.Namespace) -> int:
                 process.model,
                 process.max_cost,
                 arguments.port,
-                project.test.workers,
+                project.workers,
                 arguments.reports,
                 worlds,
             )
@@ -577,6 +627,18 @@ def _serve(arguments: argparse.Namespace) -> int:
             raise UsageError(
                 f"Port {arguments.port} can't be used ({problem.strerror}). Try another --port."
             ) from None
+    return 0
+
+
+def _guard(arguments: argparse.Namespace) -> int:
+    from forkodds.guard.rules import read_rules
+    from forkodds.team.server import run, try_guard
+
+    if arguments.demo:
+        try_guard(arguments.demo, arguments.port)
+        return 0
+    rules = read_rules(arguments.settings or Path(SETTINGS))
+    run(arguments.data, arguments.host, arguments.port, arguments.https, rules)
     return 0
 
 

@@ -167,6 +167,17 @@ def test_tools_that_finish_in_another_order_are_the_same_run(api: str) -> None:
         _compare(before, results(api, ("a", "paid")))
 
 
+def test_labels_that_the_ai_never_sees_may_differ() -> None:
+    """The Claude Agent SDK puts a new random session id into every request."""
+    said = {"messages": [{"role": "user", "content": "Go"}]}
+    one = said | {"metadata": {"user_id": "session-1"}, "prompt_cache_key": "a", "user": "x"}
+    two = said | {"metadata": {"user_id": "session-2"}, "prompt_cache_key": "b"}
+    _compare(json.dumps(one), json.dumps(two))
+    inside = {"messages": [{"role": "user", "content": "Go", "metadata": "seen by the AI"}]}
+    with pytest.raises(WorldError, match="Its AI request changed"):
+        _compare(json.dumps(said), json.dumps(inside))
+
+
 def test_messages_in_another_order_are_a_real_change() -> None:
     one, two = {"role": "user", "content": "Go"}, {"role": "user", "content": "Stop"}
     with pytest.raises(WorldError, match="Its AI request changed"):
@@ -256,6 +267,45 @@ def test_a_program_that_uses_the_anthropic_library_and_streams(
     known = study(AgentProcess(world, Careless()), Plan(6, 10, 0), 3)
     assert report.problems == known.problems
     assert report.stories == known.stories
+
+
+SHOWS_ITS_SETTINGS = """
+import json, os, pathlib, urllib.request
+names = ("ANTHROPIC_API_URL", "ANTHROPIC_API_BASE", "OPENAI_API_BASE", "LANGSMITH_TRACING",
+         "OPENAI_AGENTS_DISABLE_TRACING")
+pathlib.Path("seen.json").write_text(json.dumps({name: os.environ[name] for name in names}))
+body = json.dumps({"messages": [{"role": "user", "content": "Go"}], "tools": []}).encode()
+kind = {"content-type": "application/json"}
+# The Vercel AI SDK asks without /v1.
+urllib.request.urlopen(urllib.request.Request(os.environ["ANTHROPIC_BASE_URL"] + "/messages",
+                                              body, kind)).read()
+"""
+
+
+class Finished(CarelessUpstream):
+    """An AI that says it is done at once."""
+
+    def send(self, request: Any, seed: int) -> tuple[dict[str, Any], float]:
+        assert request.api == "anthropic"
+        return {"role": "assistant", "content": [{"type": "text", "text": "Done."}]}, 0
+
+
+def test_no_agent_tool_gets_past_the_gateway_or_reports_a_test(
+    gateway: Gateway, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_URL", "https://real.example")
+    monkeypatch.setenv("OPENAI_API_BASE", "https://real.example")
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    (tmp_path / "agent.py").write_text(SHOWS_ITS_SETTINGS, encoding="utf-8")
+    launcher = CommandAgent(
+        [sys.executable, "agent.py"], tmp_path, {"OPENAI_AGENTS_DISABLE_TRACING": "0"}
+    )
+    report = study(LiveProcess(world, launcher, Finished(), gateway), Plan(1, 10, 0), 1)
+    assert report.runs == 1
+    seen = json.loads((tmp_path / "seen.json").read_text())
+    assert not any("real.example" in value for value in seen.values())
+    assert seen["LANGSMITH_TRACING"] == "false"
+    assert seen["OPENAI_AGENTS_DISABLE_TRACING"] == "0"  # The settings file has the last word.
 
 
 NODE_AGENT = """

@@ -18,7 +18,16 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from forkodds.advice import Advice, advise
-from forkodds.agent import AgentProcess, BudgetReached, Event, ModelFailed, Run, Stopped, check
+from forkodds.agent import (
+    GUARD,
+    AgentProcess,
+    BudgetReached,
+    Event,
+    ModelFailed,
+    Run,
+    Stopped,
+    check,
+)
 from forkodds.estimators import (
     Climb,
     PilotStage,
@@ -105,6 +114,18 @@ class Story:
     """How luck turned out, so that a disaster can be saved and played again."""
     facts: dict[str, Any] = field(default_factory=dict)
     """The rules that made it a disaster."""
+    harms: list[str] = field(default_factory=list)
+    """The kinds of harm that were done."""
+
+
+@dataclass(frozen=True)
+class Pair:
+    """The same work in a harder and in a plain form, so that the difference shows its cause."""
+
+    harder: int
+    harder_harmed: int
+    plain: int
+    plain_harmed: int
 
 
 @dataclass(frozen=True)
@@ -141,6 +162,10 @@ class Report:
     """Ordinary runs in which the agent passed some of its work to a person."""
     problems: dict[str, int] = field(default_factory=dict)
     """How many ordinary runs ended with each problem, most common first."""
+    harms: dict[str, int] = field(default_factory=dict)
+    """How many ordinary runs did each kind of harm, if the world tells them apart."""
+    pairs: dict[str, Pair] = field(default_factory=dict)
+    """What luck made harder in some ordinary runs and not in others."""
     after_no_answer: dict[str, int] = field(default_factory=dict)
     """What the agent did next about a case, each time a call about it got no answer."""
     broken: int = 0
@@ -243,6 +268,7 @@ class Report:
             "stories": [Story(**story) for story in values["stories"]],
             "advice": _read_advice(values.get("advice")),
             "rechecks": [Recheck(**recheck) for recheck in values.get("rechecks", [])],
+            "pairs": {name: Pair(**pair) for name, pair in values.get("pairs", {}).items()},
             "if_failures": {
                 name: Outlook(outlook["odds"], Interval(**outlook["range"]))
                 for name, outlook in values.get("if_failures", {}).items()
@@ -444,9 +470,13 @@ class _Study:
         report.disasters = sum(c.failed for c in climbs)
         problems: Counter[str] = Counter()
         next_moves: Counter[str] = Counter()
+        harms: Counter[str] = Counter()
+        pairs: Counter[tuple[str, bool, bool]] = Counter()
         for climbed in climbs:
             end = climbed.end
             next_moves.update(_after_no_answer(end.events))
+            harms.update(set(end.world.harms()))
+            pairs.update(end.world.pairs())
             if climbed.failed:
                 continue
             outcome = _outcome(climbed)
@@ -460,6 +490,8 @@ class _Study:
                 problems[end.stopped] += 1
         report.problems = dict(problems.most_common())
         report.after_no_answer = dict(next_moves.most_common())
+        report.harms = dict(harms.most_common())
+        report.pairs = {name: _pair(name, pairs) for name in sorted({key[0] for key in pairs})}
         report.idle = len(idle)
         if report.did_nothing:
             report.idle_reason = _why_idle(idle)
@@ -647,7 +679,7 @@ class _Study:
         rest = [c.end for c in climbs if not c.failed]
         lossy = [run for run in rest if run.world.loss() > 0]
         fine = [run for run in rest if run.world.loss() == 0]
-        chosen = [("disaster", run) for run in failed[:3]]
+        chosen = [("disaster", run) for run in _different(failed)[:3]]
         chosen += [("loss", run) for run in lossy[: 3 - len(chosen)]]
         chosen += [("ordinary", run) for run in fine[:1]]
         self.report.stories = [_story(kind, run) for kind, run in chosen]  # type: ignore[arg-type]
@@ -683,7 +715,7 @@ class _Mapper:
 
 def _why_idle(runs: Sequence[Run]) -> str:
     """The most common sign of why an agent did nothing, to help with fixing the setup."""
-    calls = [event for run in runs for event in run.events if event.tool]
+    calls = [event for run in runs for event in run.events if event.called]
     crashes = Counter(run.stopped for run in runs if run.stopped and run.unfinished)
     refusals = Counter(e.result for e in calls if e.result.startswith("error"))
     said = Counter(event.said for run in runs for event in run.events if event.said)
@@ -706,7 +738,9 @@ def _after_no_answer(events: Sequence[Event]) -> Iterator[str]:
 
     This shows how careful it is, also in tests where nothing went wrong.
     """
-    calls = [event for event in events if event.tool]
+    if any(event.tool == GUARD for event in events):
+        return  # The guard dealt with those, and not the agent.
+    calls = [event for event in events if event.called]
     for index, event in enumerate(calls):
         if event.outcome != "no_answer":
             continue
@@ -719,6 +753,22 @@ def _after_no_answer(events: Sequence[Event]) -> Iterator[str]:
             yield "other"
         else:
             yield "same" if then.arguments == event.arguments else "changed"
+
+
+def _different(runs: Sequence[Run]) -> list[Run]:
+    """Runs that did another kind of harm come first, and otherwise the order stays."""
+    seen: Counter[tuple[str, ...]] = Counter()
+    ranked: list[tuple[int, int, Run]] = []
+    for run in runs:
+        kind = tuple(run.world.harms())
+        ranked.append((seen[kind], len(ranked), run))
+        seen[kind] += 1
+    return [run for *_, run in sorted(ranked, key=lambda one: one[:2])]
+
+
+def _pair(name: str, seen: Counter[tuple[str, bool, bool]]) -> Pair:
+    harder, plain = (seen[name, kind, False] + seen[name, kind, True] for kind in (True, False))
+    return Pair(harder, seen[name, True, True], plain, seen[name, False, True])
 
 
 def _read_advice(saved: Mapping[str, Any] | None) -> Advice | None:
@@ -746,4 +796,5 @@ def _story(kind: Literal["disaster", "loss", "ordinary"], run: Run) -> Story:
         run.stopped,
         dict(world.choices),
         world.facts(world.choices),
+        world.harms(),
     )

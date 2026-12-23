@@ -1,0 +1,307 @@
+"""Runs the guard inside the team's server: the door for agents, and the page for people."""
+
+import base64
+import csv
+import io
+import os
+import sys
+import threading
+import time
+from collections.abc import Mapping
+from dataclasses import asdict
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+
+import anyio
+import anyio.to_thread
+import httpx
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+
+from forkodds.guard import CHECK_EVERY, DAY, CannotDecide, Guard
+from forkodds.guard.companies import Answer, Call, Company
+from forkodds.guard.demo import Demo
+from forkodds.guard.ledger import Entry, Ledger
+from forkodds.guard.rules import Rules, read_keys, show
+from forkodds.world import WorldError
+
+MAX_BODY = 100_000
+"""In bytes. A refund is small."""
+AT_ONCE = 60
+"""Requests of agents that are worked on at the same time."""
+LONGEST = 15
+"""In seconds. No request to the company takes longer."""
+
+
+class RealCompany:
+    """Sends requests to the payment company, with the real key."""
+
+    def __init__(self, company: Company, keys: Mapping[str, str], address: str = "") -> None:
+        self._http = httpx.Client(
+            base_url=address or company.address,
+            auth=company.authorization(keys),
+            headers={"User-Agent": f"forkodds-guard/{version('forkodds')}"},
+            limits=httpx.Limits(max_connections=AT_ONCE),
+        )
+
+    def __call__(self, call: Call) -> Answer | None:
+        headers = dict(call.headers) | ({"Content-Type": call.kind} if call.kind else {})
+        address = f"{call.path}?{call.query}" if call.query else call.path
+        try:
+            answer = self._http.request(
+                call.method,
+                address,
+                content=call.body or None,
+                headers=headers,
+                timeout=httpx.Timeout(min(call.within, LONGEST), connect=min(call.within, 5)),
+            )
+        except httpx.HTTPError:
+            return None
+        try:
+            return Answer(answer.status_code, answer.json())
+        except ValueError:
+            return Answer(answer.status_code, {"error": {"message": answer.text[:500]}})
+
+    def close(self) -> None:
+        self._http.close()
+
+
+class Messenger:
+    """Sends a short text to the web address of a chat, such as a Slack webhook."""
+
+    def __init__(self, rules: Rules, environment: Mapping[str, str] = os.environ) -> None:
+        self._url = environment.get(rules.tell, "") if rules.tell else ""
+        if rules.tell and not self._url.startswith(("https://", "http://127.0.0.1")):
+            raise WorldError(f"tell names {rules.tell}, which has to hold an https:// address.")
+        self._more = f" {rules.page}/#/refunds" if rules.page else ""
+
+    def __call__(self, text: str) -> None:
+        if self._url:
+            threading.Thread(target=self._send, args=[text + self._more], daemon=True).start()
+
+    def _send(self, text: str) -> None:
+        for pause in (1, 10, 60, None):
+            try:
+                httpx.post(self._url, json={"text": text}, timeout=10).raise_for_status()
+                return
+            except httpx.HTTPError as problem:
+                if pause is None:
+                    # The address itself is a secret, so it is not in this line.
+                    name = type(problem).__name__
+                    print(
+                        f"A message about a waiting refund wasn't sent ({name}).", file=sys.stderr
+                    )
+                    return
+                time.sleep(pause)
+
+
+class Service:
+    def __init__(
+        self,
+        rules: Rules,
+        path: Path,
+        send: Any = None,
+        tell: Any = None,
+        demo: Demo | None = None,
+    ) -> None:
+        """``send`` and ``tell`` replace the real company and the real chat in tests."""
+        self.rules = rules
+        self.demo = demo
+        self.company = rules.make_company()
+        self.test_key = False
+        send = send or (demo.company if demo else None)
+        if send is None:
+            keys = read_keys(self.company)
+            self.test_key = "_test_" in keys[self.company.key_names[0]]
+            send = RealCompany(self.company, keys, rules.address)
+        self.ledger = Ledger(path)
+        self.guard = Guard(rules, self.ledger, send, tell or Messenger(rules))
+        self._send = send
+        self._stop = threading.Event()
+        self._log_checked = 0.0
+        self._changed_line: int | None = None
+        self._places: anyio.Semaphore | None = None
+        self._threads: anyio.CapacityLimiter | None = None
+        self._thread = threading.Thread(target=self._keep_checking, daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def close(self) -> None:
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(5)
+        self.ledger.close()
+
+    def problem(self) -> str:
+        """Why the company doesn't accept us, or nothing. Asks for one refund, and changes none."""
+        answer = self._send(Call("GET", "/v1/refunds"))
+        name = self.company.name
+        if answer is None:
+            return f"{name} can't be reached from here."
+        if answer.status in (401, 403):
+            return f"{name} doesn't accept the key in {self.company.key_names[0]}."
+        return "" if answer.status < 300 else f"{name} answered with status {answer.status}."
+
+    def _keep_checking(self) -> None:
+        while not self._stop.wait(CHECK_EVERY):
+            try:
+                self.guard.check()
+            except Exception as problem:  # The next round must still happen.
+                print(f"The guard couldn't check open refunds: {problem!r}", file=sys.stderr)
+
+    # The door for agents.
+
+    async def door(self, request: Request) -> Response:
+        # In a thread, because the database may be busy, and nobody else should wait for that.
+        key = _key(request.headers.get("Authorization", ""))
+        agent = await anyio.to_thread.run_sync(self.ledger.agent, key)
+        if agent is None:
+            text = "This key doesn't work here. Use a key that your ForkOdds page made for agents."
+            return _answer(self.company.refusal(text, "guard_wrong_key", 401))
+        body = bytearray()
+        async for part in request.stream():
+            body += part
+            if len(body) > MAX_BODY:
+                return _answer(self.company.refusal("That is too much.", "guard_too_much", 413))
+        headers = {name.lower(): value for name, value in request.headers.items()}
+        if self._places is None or self._threads is None:
+            self._places = anyio.Semaphore(AT_ONCE)
+            self._threads = anyio.CapacityLimiter(AT_ONCE)
+
+        def work() -> Answer:
+            return self.guard.handle(
+                agent, request.method, request.url.path, request.url.query, bytes(body), headers
+            )
+
+        with anyio.move_on_after(self.rules.answer_within) as waited:
+            await self._places.acquire()
+        if waited.cancelled_caught:
+            text = "Too many refunds are being worked on. Nothing was sent. Try again later."
+            return _answer(self.company.refusal(text, "guard_busy", 503))
+        try:
+            # A refund that was started is finished, even if the agent hangs up in the middle.
+            return _answer(await anyio.to_thread.run_sync(work, limiter=self._threads))
+        finally:
+            self._places.release()
+
+    # The page for people.
+
+    def overview(self) -> dict[str, Any]:
+        month = time.time() - 30 * DAY
+        return {
+            "company": self.company.name,
+            "test_key": self.test_key,
+            "only_watch": self.rules.only_watch,
+            "stopped": self.ledger.stopped(),
+            "rules": self._rules(),
+            "waiting": [self._show(entry) for entry in self.ledger.for_people()],
+            "latest": [self._show(entry) for entry in self.ledger.latest()],
+            "totals": [
+                {
+                    "sent": total["sent"],
+                    "sent_amount": show(total["sent_amount"], currency),
+                    "repeated": total["repeated"],
+                    "repeated_amount": show(total["repeated_amount"], currency),
+                }
+                for currency, total in self.ledger.totals(month).items()
+            ],
+            "changed_line": self._check_log(),
+            "customers": self.demo.customers() if self.demo else None,
+        }
+
+    def _check_log(self) -> int | None:
+        """Reading the whole log takes a while when it is long, so not on every visit."""
+        if time.monotonic() > self._log_checked:
+            self._changed_line = self.ledger.changed_line()
+            self._log_checked = time.monotonic() + 600
+        return self._changed_line
+
+    def _rules(self) -> list[str]:
+        rules = self.rules
+        lines = [
+            f"it is more than {rules.show(rules.ask_above)}",
+            f"more than {rules.show(rules.a_day)} would go out in 24 hours",
+            f"{rules.refunds_a_day:,} refunds went out in 24 hours",
+        ]
+        if rules.once:
+            lines.append("the payment was refunded before")
+        else:
+            lines.append("it looks like one that was already sent, and it can't tell them apart")
+        if rules.ask_after_days:
+            lines.append(f"the payment is older than {rules.ask_after_days:g} days")
+        return lines
+
+    def _show(self, entry: Entry) -> dict[str, Any]:
+        kept = asdict(entry)
+        kept = {k: v for k, v in kept.items() if k not in ("more", "key", "answer", "listed")}
+        earlier = self.ledger.of_payment(entry.company, entry.account, entry.payment)
+        return kept | {
+            "money": show(entry.amount, entry.currency),
+            "refund": ((entry.answer or {}).get("body") or {}).get("id", ""),
+            "earlier": [
+                {
+                    "id": e.id,
+                    "money": show(e.amount, e.currency),
+                    "state": e.state,
+                    "asked": e.asked,
+                }
+                for e in earlier
+                if e.id < entry.id
+            ],
+        }
+
+    def play(self, payment: str, silent: bool, through_guard: bool) -> dict[str, Any]:
+        if self.demo is None:
+            raise CannotDecide("This is only for trying the guard out.")
+        return self.demo.ask(self.guard, payment, silent, through_guard)
+
+    def story(self, id: int) -> list[dict[str, Any]]:
+        return self.ledger.log(id)[::-1]
+
+    def decide(self, id: int, choice: str, who: str) -> dict[str, Any]:
+        if choice == "agree":
+            entry = self.guard.agree(id, who)
+        elif choice == "no":
+            entry = self.guard.say_no(id, who)
+        elif choice in ("went_through", "no_refund"):
+            entry = self.guard.explain(id, who, choice == "went_through")
+        else:
+            raise CannotDecide("Choose what to do with this refund.")
+        return self._show(entry)
+
+    def export(self) -> Response:
+        """The whole log as a table, oldest line first."""
+        text = io.StringIO()
+        write = csv.writer(text)
+        write.writerow(["line", "time (UTC)", "refund", "who", "did", "seal"])
+        for row in self.ledger.whole_log():
+            at = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(row["at"]))
+            cells = [row["id"], at, row["refund"], row["who"], row["did"], row["seal"]]
+            # A spreadsheet would run a text that starts like a formula.
+            write.writerow([f"'{c}" if str(c)[:1] in ("=", "+", "-", "@") else c for c in cells])
+        name = f"forkodds-guard-{time.strftime('%Y%m%d')}.csv"
+        return Response(
+            text.getvalue().encode("utf-8-sig"),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
+
+
+def _key(header: str) -> str:
+    """The agent's key, wherever the company's own library puts it."""
+    kind, _, sent = header.partition(" ")
+    if kind.lower() == "bearer":
+        return sent.strip()
+    if kind.lower() == "basic":
+        try:
+            name, _, password = base64.b64decode(sent, validate=True).decode().partition(":")
+        except ValueError:
+            return ""
+        return next((part for part in (password, name) if part.startswith("fg_")), "")
+    return ""
+
+
+def _answer(answer: Answer) -> Response:
+    return JSONResponse(answer.body, answer.status, headers=dict(answer.headers))

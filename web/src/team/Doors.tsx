@@ -18,7 +18,7 @@ export function SetUp({ code, onDone }: { code: string | undefined; onDone: Done
     return (
       <>
         <h1>Set up this dashboard</h1>
-        <p>Open the setup link that <code>forkodds team</code> printed where it was started.</p>
+        <p>Open the setup link that ForkOdds printed where it was started.</p>
       </>
     );
   }

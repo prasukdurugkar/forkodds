@@ -231,10 +231,10 @@ class Tester:
                         known,
                         AGAIN,
                         1,
-                        self._workers,
+                        project.workers,
                         lambda: listen(Progress("again", next(done), total)),
                     )
-                report = study(process, plan, project.test.seed, self._workers, listen)
+                report = study(process, plan, project.test.seed, project.workers, listen)
                 report.rechecks = rechecks
                 report.runs_a_day = project.test.runs_a_day
                 if asked.hard:

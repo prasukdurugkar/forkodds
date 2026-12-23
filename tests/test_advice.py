@@ -12,7 +12,7 @@ from forkodds.project import read_project
 from forkodds.report import render
 from forkodds.study import Plan, Report, study
 from forkodds.world import World
-from forkodds.worlds import PAYMENTS
+from forkodds.worlds import COMPANIES, PAYMENTS
 from forkodds.worlds.payments.robot import careless
 from forkodds.worlds.refunds import RefundDesk, RefundDeskWithoutReferences
 
@@ -52,6 +52,24 @@ def test_a_slow_refund_that_goes_through_while_the_agent_is_elsewhere() -> None:
     advice = advise(runs, PAYMENTS["stripe"]())
     assert advice
     assert "got no answer" in advice.why
+
+
+def test_a_slow_payout_that_lands_during_the_next_one() -> None:
+    """Paying the next person did no harm. It only happened at the same time."""
+
+    def send(to: str, key: str, loss: float = 0, outcome: str = "") -> dict[str, Any]:
+        return call("create_payout", to, loss, outcome, idempotency_key=key)
+
+    world = COMPANIES["razorpay-payouts"]()
+    again = [send("a", "1", outcome="no_answer"), send("a", "2"), send("b", "3", 1)]
+    advice = advise([again], world)
+    assert advice
+    assert "different key" in advice.why
+    # The same key can't pay twice, so here the payout to b was wrong by itself.
+    safe = [send("a", "1", outcome="no_answer"), send("a", "1"), send("b", "3", 1)]
+    advice = advise([safe], world)
+    assert advice
+    assert "already wrong" in advice.why
 
 
 def test_refused_tries_are_not_the_cause() -> None:

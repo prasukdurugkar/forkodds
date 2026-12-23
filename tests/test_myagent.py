@@ -12,7 +12,7 @@ import pytest
 
 from forkodds.desk.robot import Rules
 from forkodds.models.scripted import refund_robot
-from forkodds.myagent import look, make_example, save_settings
+from forkodds.myagent import READY_AGENTS, look, make_example, save_settings
 from forkodds.project import read_project
 from forkodds.server import build
 from forkodds.world import WorldError
@@ -69,6 +69,33 @@ def test_the_examples_are_ready(company: str, tmp_path: Path) -> None:
     changed = agent(folder, "# mine", "agent.py")
     assert make_example(tmp_path, company) == changed
     assert (folder / "agent.py").read_text(encoding="utf-8") == "# mine"
+
+
+@pytest.mark.parametrize("name", READY_AGENTS)
+def test_every_example_can_be_copied_and_read(name: str, tmp_path: Path) -> None:
+    folder = make_example(tmp_path, name, settings=True)
+    project = read_project(folder / "forkodds.toml")
+    assert project.agent.prices
+    assert (folder / project.agent.target.split()[-1]).is_file()
+    found = look(folder)
+    assert found.ready, found.problems
+
+
+def test_a_refund_that_langchain_sends_again_by_itself(tmp_path: Path) -> None:
+    retry = "from langchain.agents.middleware import ToolRetryMiddleware\n"
+    agent(tmp_path, STRIPE + retry + "ToolRetryMiddleware(max_retries=2)\n")
+    found = look(tmp_path)
+    assert found.ready
+    assert "again by itself" in found.problems[0].title
+    agent(tmp_path, STRIPE + retry + 'ToolRetryMiddleware(tools=["show_refunds"])\n')
+    assert not look(tmp_path).problems
+
+
+def test_the_missing_key_fits_the_ai(tmp_path: Path) -> None:
+    agent(tmp_path, STRIPE.replace("anthropic", "json") + "from agents import Agent\n")
+    assert "FORKODDS_SERVER_KEY" in look(tmp_path, has_key=False).problems[0].code
+    agent(tmp_path, STRIPE)
+    assert "FORKODDS_CLAUDE_KEY" in look(tmp_path, has_key=False).problems[0].code
 
 
 def test_an_agent_that_only_knows_the_real_address_is_not_started(tmp_path: Path) -> None:

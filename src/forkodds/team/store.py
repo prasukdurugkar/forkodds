@@ -65,9 +65,9 @@ class Person:
 class Store:
     def __init__(self, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
-        self._path = folder / "forkodds.db"
+        self.path = folder / "forkodds.db"
         self._lock = threading.Lock()
-        self._db = sqlite3.connect(self._path, check_same_thread=False)
+        self._db = sqlite3.connect(self.path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode = WAL")
         self._db.execute("PRAGMA foreign_keys = ON")

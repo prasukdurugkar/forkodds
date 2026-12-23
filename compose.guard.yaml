@@ -1,0 +1,14 @@
+# Adds the guard for refunds to the dashboard. See docs/GUARD.md
+#
+#   docker compose -f compose.yaml -f compose.guard.yaml up -d
+#
+services:
+  dashboard:
+    entrypoint: ["forkodds", "guard", "/settings.toml", "--data", "/data", "--host", "0.0.0.0"]
+    environment:
+      STRIPE_API_KEY: ${STRIPE_API_KEY:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      # The address that "tell" in your settings names, if you use it.
+      REFUND_CHAT: ${REFUND_CHAT:-}
+    volumes: ["./forkodds.toml:/settings.toml:ro"]

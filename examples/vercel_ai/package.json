@@ -1,0 +1,11 @@
+{
+  "name": "forkodds-vercel-ai-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.127",
+    "ai": "^7.1.18",
+    "stripe": "^23.4.0",
+    "zod": "^4.6.7"
+  }
+}

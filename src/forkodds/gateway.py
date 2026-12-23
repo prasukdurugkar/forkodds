@@ -17,9 +17,10 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 from urllib.parse import parse_qsl, unquote, urlsplit
 
+from forkodds.guard.companies import Answer
 from forkodds.world import Tool
 
 MAX_REQUEST = 50_000_000
@@ -31,7 +32,9 @@ ROUTES: dict[str, Api] = {
     "/v1/chat/completions": "openai",
     "/v1/responses": "responses",
     "/v1/messages": "anthropic",
+    "/messages": "anthropic",
 }
+"""The Vercel AI SDK leaves out /v1 for Claude, unless it is part of the address."""
 STATUS = {"": 200, "no_answer": 504, "error": 503, "refused": 400}
 
 
@@ -64,6 +67,22 @@ class ToolAnswer:
 
 
 @dataclass(frozen=True)
+class GuardSaid:
+    """What the guard told the agent about a refund, whether or not it sent anything."""
+
+    name: str
+    text: str
+
+
+class InFront(Protocol):
+    """Answers in place of the company's web API, and decides what gets through to it."""
+
+    def handle(
+        self, method: str, path: str, query: str, body: bytes, headers: Mapping[str, str]
+    ) -> Answer: ...
+
+
+@dataclass(frozen=True)
 class End:
     """The agent has finished, or crashed when there is a ``problem``."""
 
@@ -74,7 +93,7 @@ class End:
 class Arrival:
     """A request from the agent that is waiting for its answer."""
 
-    request: AiRequest | ToolRequest | End
+    request: AiRequest | ToolRequest | GuardSaid | End
     _answered: threading.Event = field(default_factory=threading.Event)
     _answer: Any = None
 
@@ -102,8 +121,9 @@ class Session:
         self._lock = threading.Lock()
         self._closed = False
         self.on_close: Callable[[], None] = lambda: None
+        self.guard: InFront | None = None
 
-    def ask(self, request: AiRequest | ToolRequest) -> Any:
+    def ask(self, request: AiRequest | ToolRequest | GuardSaid) -> Any:
         """Called from the web server. Waits until the test has decided on an answer."""
         arrival = Arrival(request)
         with self._lock:
@@ -218,15 +238,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"error": {"message": "This run is over, or never existed."}}, 410)
             return
         try:
-            if _is_form(self.headers):
-                body: Any = _from_form(sent.decode())
-            else:
-                body = json.loads(sent) if sent.strip() else {}
+            body = read_body(sent, self.headers.get("Content-Type") or "")
         except ValueError:
             self._json({"error": {"message": "The request is not valid JSON."}}, 400)
             return
         try:
-            self._route(method, path, parts.query, body, session)
+            self._route(method, path, parts.query, body, sent, session)
         except Closed:
             # A status that no client library tries again.
             self._json({"error": {"message": "ForkOdds has ended this run."}}, 410)
@@ -235,6 +252,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _token(self) -> str:
         """The run, from the API key. Some libraries take a host, but no address with a path."""
+        if key := self.headers.get("X-Shopify-Access-Token"):
+            return key.strip().partition("test_")[2]
         kind, _, sent = self.headers.get("Authorization", "").partition(" ")
         if kind.lower() == "basic":
             try:
@@ -261,7 +280,9 @@ class _Handler(BaseHTTPRequestHandler):
             pass  # Headers may follow the last chunk.
         return bytes(sent)
 
-    def _route(self, method: str, path: str, query: str, body: Any, session: Session) -> None:
+    def _route(
+        self, method: str, path: str, query: str, body: Any, sent: bytes, session: Session
+    ) -> None:
         if method == "POST" and path in ROUTES:
             self._ask_ai(ROUTES[path], query, body, session)
         elif path == "/mcp":
@@ -272,7 +293,7 @@ class _Handler(BaseHTTPRequestHandler):
             answer = session.ask(ToolRequest(unquote(path.removeprefix("/tools/")), body))
             self._json({"result": answer.output}, STATUS[answer.outcome])
         elif path.startswith("/api/"):
-            self._call_api(method, path.removeprefix("/api"), query, body, session)
+            self._call_api(method, path.removeprefix("/api"), query, body, sent, session)
         else:
             known = ", ".join(ROUTES)
             self._json({"error": {"message": f"{WRONG_ADDRESS} {path}. AI requests: {known}"}}, 404)
@@ -293,38 +314,20 @@ class _Handler(BaseHTTPRequestHandler):
         }[api]()
         self._start(200, "text/event-stream", "".join(events).encode())
 
-    def _call_api(self, method: str, path: str, query: str, body: Any, session: Session) -> None:
+    def _call_api(
+        self, method: str, path: str, query: str, body: Any, sent: bytes, session: Session
+    ) -> None:
         """Answer in place of a company's own backend, using the routes in its OpenAPI file."""
-        found = [(tool, _match(tool.route, method, path)) for tool in session.tools.values()]
-        # "/orders/search" goes before "/orders/{id}", so the fewest filled-in parts win.
-        found.sort(key=lambda pair: len(pair[1] or ()))
-        for tool, inputs in found:
-            if inputs is None:
-                continue
-            schema = (tool.given or {}).get("properties") or {}
-            sent = {key: self.headers[key] for key in schema if key in self.headers}
-            sent |= {key: self.headers[h] for h, key in tool.headers.items() if h in self.headers}
-            sent |= inputs | dict(parse_qsl(query))
-            sent |= body if _is_form(self.headers) else {}  # All text, like the address.
-            arguments = {key: _from_text(value, schema.get(key, {})) for key, value in sent.items()}
-            arguments |= body if isinstance(body, Mapping) and not _is_form(self.headers) else {}
-            answer = session.ask(ToolRequest(tool.name, arguments))
-            if tool.errors and answer.outcome == "no_answer":
+        headers = {key.lower(): value for key, value in self.headers.items()}
+        if session.guard:
+            answer = session.guard.handle(method, path, query, sent, headers)
+        else:
+            found = call_api(session, method, path, query, body, headers)
+            if found is None:
                 self.close_connection = True  # What a lost answer looks like to a real library.
                 return
-            if tool.errors and answer.outcome:
-                self._json(*tool.errors(answer.output))
-                return
-            try:
-                output = json.loads(answer.output)
-            except ValueError:
-                key = "error" if answer.outcome else "result"
-                output = {key: answer.output}
-            self._json(output, STATUS[answer.outcome])
-            return
-        # The world refuses it too, so that the report shows what the agent tried.
-        answer = session.ask(ToolRequest(f"{method} {path}", {}))
-        self._json({"error": answer.output}, 404)
+            answer = found
+        self._json(answer.body, answer.status, answer.headers)
 
     def _mcp(self, method: str, body: Any, session: Session) -> None:
         """The parts of the Model Context Protocol that an agent needs to find and call tools."""
@@ -363,11 +366,18 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._json({"jsonrpc": "2.0", "id": body["id"], "result": result})
 
-    def _json(self, value: Any, status: int = 200) -> None:
-        self._start(status, "application/json", json.dumps(value, ensure_ascii=False).encode())
+    def _json(
+        self, value: Any, status: int = 200, headers: Mapping[str, str] | None = None
+    ) -> None:
+        content = json.dumps(value, ensure_ascii=False).encode()
+        self._start(status, "application/json", content, headers)
 
-    def _start(self, status: int, kind: str, content: bytes) -> None:
+    def _start(
+        self, status: int, kind: str, content: bytes, headers: Mapping[str, str] | None = None
+    ) -> None:
         self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
@@ -397,8 +407,61 @@ def _match(route: tuple[str, str] | None, method: str, path: str) -> dict[str, s
     return inputs
 
 
-def _is_form(headers: Any) -> bool:
-    return "x-www-form-urlencoded" in (headers.get("Content-Type") or "")
+def call_api(
+    session: Session,
+    method: str,
+    path: str,
+    query: str,
+    body: Any,
+    headers: Mapping[str, str],
+) -> Answer | None:
+    """The pretend company's answer to a web request, or None when it gives none.
+
+    The names in ``headers`` are in small letters.
+    """
+    found = [(tool, _match(tool.route, method, path)) for tool in session.tools.values()]
+    # "/orders/search" goes before "/orders/{id}", so the fewest filled-in parts win.
+    found.sort(key=lambda pair: len(pair[1] or ()))
+    is_form = "x-www-form-urlencoded" in headers.get("content-type", "")
+    for tool, inputs in found:
+        if inputs is None:
+            continue
+        if tool.web:
+            reply = tool.web(lambda name, given: _use(session, name, given), inputs, body)
+            return Answer(reply[1], reply[0]) if reply else None
+        schema = (tool.given or {}).get("properties") or {}
+        sent = {key: headers[key.lower()] for key in schema if key.lower() in headers}
+        sent |= {k: headers[h.lower()] for h, k in tool.headers.items() if h.lower() in headers}
+        sent |= inputs | dict(parse_qsl(query))
+        sent |= body if is_form else {}  # All text, like the address.
+        arguments = {key: _from_text(value, schema.get(key, {})) for key, value in sent.items()}
+        arguments |= body if isinstance(body, Mapping) and not is_form else {}
+        answer = session.ask(ToolRequest(tool.name, arguments))
+        if tool.errors and answer.outcome:
+            problem, status = tool.errors(answer.output)
+            # Only an error of the server itself can come without saying what happened.
+            silent = answer.outcome == "no_answer" and status < 500
+            return None if silent else Answer(status, problem)
+        try:
+            output = json.loads(answer.output)
+        except ValueError:
+            key = "error" if answer.outcome else "result"
+            output = {key: answer.output}
+        return Answer(STATUS[answer.outcome], output)
+    # The world refuses it too, so that the report shows what the agent tried.
+    answer = session.ask(ToolRequest(f"{method} {path}", {}))
+    return Answer(404, {"error": answer.output})
+
+
+def _use(session: Session, name: str, given: dict[str, Any]) -> tuple[str, str]:
+    answer = session.ask(ToolRequest(name, given))
+    return answer.outcome, answer.output
+
+
+def read_body(sent: bytes, kind: str) -> Any:
+    if "x-www-form-urlencoded" in kind:
+        return _from_form(sent.decode())
+    return json.loads(sent) if sent.strip() else {}
 
 
 def _from_form(sent: str) -> dict[str, Any]:

@@ -15,6 +15,7 @@ node_modules/
 /.claude/
 # Private planning material
 /research_notes/
+/sales/
 /reports/
 # Made by running ForkOdds
 forkodds-reports/
