@@ -48,10 +48,12 @@ More that is ready to use:
 |---|---|
 | Refunds or cancels Shopify orders | `forkodds init --for shopify` |
 | Sends payouts through Razorpay | `forkodds init --for razorpay-payouts` |
+| Books appointments in Cal.com | `forkodds init --for cal-com` |
+| Enters orders in WooCommerce | `forkodds init --for woocommerce` |
 | Answers support tickets, and decides what to refund | `forkodds init --for stripe --tickets` |
 | Is made with LangGraph, the OpenAI Agents SDK or the Vercel AI SDK | `forkodds init --example langgraph`, `openai-agents` or `vercel-ai` |
 
-[Shopify and payouts](https://github.com/prasukdurugkar/forkodds/blob/main/docs/SHOPIFY_AND_PAYOUTS.md), [support tickets](https://github.com/prasukdurugkar/forkodds/blob/main/docs/SUPPORT.md), [agent tools](https://github.com/prasukdurugkar/forkodds/blob/main/docs/AGENTS.md#popular-agent-tools)
+[Shopify and payouts](https://github.com/prasukdurugkar/forkodds/blob/main/docs/SHOPIFY_AND_PAYOUTS.md), [orders and bookings](https://github.com/prasukdurugkar/forkodds/blob/main/docs/ORDERS_AND_BOOKINGS.md), [support tickets](https://github.com/prasukdurugkar/forkodds/blob/main/docs/SUPPORT.md), [agent tools](https://github.com/prasukdurugkar/forkodds/blob/main/docs/AGENTS.md#popular-agent-tools)
 
 ## Stop double refunds in real life
 

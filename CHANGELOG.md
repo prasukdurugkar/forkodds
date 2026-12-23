@@ -4,6 +4,9 @@
 
 - New: the guard also stands in front of payouts through RazorpayX: `company = "razorpay-payouts"`. The same invoice is never paid twice, one person isn't paid once by bank and once by UPI, and next week's pay goes out without a question. Try it with `forkodds guard --demo razorpay-payouts`.
 - New: the guard for Shopify: `company = "shopify"`. It reads the GraphQL that your agent writes, lets questions and refunds through, and nothing else that changes something. Try it with `forkodds guard --demo shopify`.
+- New: a pretend Cal.com and a pretend WooCommerce, for agents that book appointments or enter orders: `forkodds init --for cal-com` or `--for woocommerce`. In a stress test, Claude Haiku 5.5 made a duplicate order on 2 of 60 days, and booked a customer twice on 1 of 60: it heard that the time was taken, by its own booking that had got no answer.
+- New: `forkodds save --from-guard` turns what the guard saw into tests. If an agent asked twice for the same refund, you get a pretend case like it, with a made-up id.
+- Fixed: a payment that was still on its way when the agent finished never arrived in the test. So a double payment to the last person could be missed, and that person could be counted as not paid. Refunds at the pretend Stripe and Razorpay were hardly affected, because both turn a second refund down while the first is on its way. Worlds written in Python can use `after_the_end()` for the same.
 - The settings of the examples name a first look that takes about a minute: `forkodds test --runs 5 --repeats 0`.
 
 ## 0.4.0

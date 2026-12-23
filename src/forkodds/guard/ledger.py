@@ -301,6 +301,14 @@ class Ledger:
         )
         return [_entry(row) for row in rows]
 
+    def asked_again(self) -> list[Entry]:
+        """What agents asked for more than once, the latest first."""
+        rows = self._rows(
+            f"SELECT * FROM refunds WHERE repeats > 0 AND {OURS} ORDER BY changed DESC, id DESC",
+            *self._ours,
+        )
+        return [_entry(row) for row in rows]
+
     def totals(self, since: float) -> dict[str, dict[str, int]]:
         """For each currency: what went out, and what the guard kept from going out twice."""
         rows = self._rows(

@@ -1,9 +1,12 @@
 """Reads the job of a payment company from a settings file."""
 
+from datetime import datetime
+
 from forkodds.settings import Section, read_odds
 from forkodds.words import SIGNS
 from forkodds.world import WorldError
 from forkodds.worlds.payments import AFTER_NO_ANSWER, Case, PaymentCompany, Shop
+from forkodds.worlds.payments.calcom import visit
 
 
 def read_shop(root: Section, job: Section, company: type[PaymentCompany]) -> Shop:
@@ -13,7 +16,7 @@ def read_shop(root: Section, job: Section, company: type[PaymentCompany]) -> Sho
         raise root.wrong("tools", "can't be used here. This world brings its own tools")
     given = job.path("instructions", None)
     shop = Shop(
-        cases=_cases(root, company.capped) or usual.cases,
+        cases=_cases(root, company) or usual.cases,
         currency=usual.currency,
         name=job.text("name", usual.name),
         disaster=job.text("disaster", usual.disaster),
@@ -55,18 +58,14 @@ def _odds(s: Section, key: str) -> float:
         raise s.wrong(key, str(problem)) from None
 
 
-def _cases(root: Section, capped: bool) -> tuple[Case, ...]:
+def _cases(root: Section, company: type[PaymentCompany]) -> tuple[Case, ...]:
     tables = root.raw("cases", [])
     if not isinstance(tables, list) or not all(isinstance(table, dict) for table in tables):
         raise root.wrong("cases", "must be a list of tables, each written as [[cases]]")
     cases: list[Case] = []
     for number, table in enumerate(tables, 1):
         s = Section(root.file, f"cases, number {number}", table)
-        if capped:
-            paid, refund = s.number("paid", low=1), s.number("refund", low=1)
-        else:
-            paid = refund = s.number("amount", low=1)
-        case = Case(s.text("id"), paid, refund, s.text("reason"))
+        case = _timed(s) if company.timed else _paid(s, company.capped)
         s.done()
         if case.refund > case.paid:
             raise s.wrong("refund", "is more than what was paid")
@@ -74,3 +73,20 @@ def _cases(root: Section, capped: bool) -> tuple[Case, ...]:
             raise WorldError(f"{root.file.name}: two cases have the id {case.id}")
         cases.append(case)
     return tuple(cases)
+
+
+def _timed(s: Section) -> Case:
+    start = str(s.raw("start", ""))
+    try:
+        datetime.fromisoformat(start)
+    except ValueError:
+        raise s.wrong("start", "must be a time such as 2026-01-06T10:00:00Z") from None
+    return visit(s.text("id"), start, s.text("reason"))
+
+
+def _paid(s: Section, capped: bool) -> Case:
+    if capped:
+        paid, refund = s.number("paid", low=1), s.number("refund", low=1)
+    else:
+        paid = refund = s.number("amount", low=1)
+    return Case(s.text("id"), paid, refund, s.text("reason"))

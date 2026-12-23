@@ -20,7 +20,7 @@ ForkOdds uses the file to build a pretend copy of your systems, and your agent w
 | `leave_out` | Tools in the list that the agent doesn't get in the test |
 | `rates` | Failure rates learned from your logs. They replace `no_answer` and `error` of the same tools. See [below](#real-failure-rates) |
 | `remind` | `false` stops ForkOdds from telling the AI about cases it left open. Only matters when ForkOdds runs the conversation |
-| `world` | A world written in Python, such as `"my_world.py"`, instead of everything else on this page except `[agent]` and `[test]`. Or `"stripe"`, `"razorpay"`, `"razorpay-payouts"` or `"shopify"`, which take `[payments]` and their own `[[cases]]`: see [PAYMENTS.md](PAYMENTS.md). With a `[support]` section, the agent answers support tickets there: see [SUPPORT.md](SUPPORT.md) |
+| `world` | A world written in Python, such as `"my_world.py"`, instead of everything else on this page except `[agent]` and `[test]`. Or `"stripe"`, `"razorpay"`, `"razorpay-payouts"`, `"shopify"`, `"woocommerce"` or `"cal-com"`, which take `[payments]` and their own `[[cases]]`: see [PAYMENTS.md](PAYMENTS.md). With a `[support]` section, the agent answers support tickets there: see [SUPPORT.md](SUPPORT.md) |
 
 ## [tools.*]
 
@@ -129,6 +129,7 @@ When settings aren't enough, `forkodds new my_world.py` writes a world that alre
 | Methods marked `@tool` | What the agent can do. Their docstrings and type hints are what the AI sees |
 | `limit` and `loss()` | How much harm is a disaster, and how much was done so far. It must never go down |
 | `at_risk()` | Harm that looks likely but hasn't happened yet. It tells ForkOdds where to fork |
+| `after_the_end()` | What still arrives after the agent has finished, such as a slow payment |
 | `self.fault({...})` | Decides whether a call fails. Use it for failures that are rare in real life |
 | `self.chance(p)`, `self.pick({...})` | Any other luck. Never use `random` or the clock |
 | `self.note("...")` | What really happened, for the report. The AI doesn't see it |

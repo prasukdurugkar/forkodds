@@ -7,7 +7,7 @@ forkodds init --for stripe        # or: --for razorpay
 forkodds test --ai pretend        # free, no key
 ```
 
-Your agent uses [Shopify, or sends payouts through Razorpay](SHOPIFY_AND_PAYOUTS.md)? Those are there too. Does it [answer support tickets](SUPPORT.md), and decide by itself what to refund? There is a whole support desk for that.
+Your agent uses [Shopify, or sends payouts through Razorpay](SHOPIFY_AND_PAYOUTS.md)? Those are there too, and so are [orders and bookings](ORDERS_AND_BOOKINGS.md). Does it [answer support tickets](SUPPORT.md), and decide by itself what to refund? There is a whole support desk for that.
 
 That already shows the problem. The pretend AI looks careful: when a refund gets no answer, it looks the refund up before it tries again. It still pays a customer twice in about 1 of 150 runs, although only 1 in 100 refund calls gets no answer. Now and then the first refund is only slow. The look shows nothing, and the second refund goes out too.
 

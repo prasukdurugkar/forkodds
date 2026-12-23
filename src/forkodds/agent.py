@@ -191,6 +191,7 @@ class AgentProcess:
         state.turns += 1
         if reply.cut_short:
             self._break_off(state, "The AI refused to go on, or its reply was cut off.")
+            self._ended(state)
             return reply.cost
         if reply.message is not None:
             state.messages.append(reply.message)
@@ -217,7 +218,19 @@ class AgentProcess:
             state.messages.extend(self.model.results(reply.calls, outputs))
         if state.turns >= self.max_turns and not self.done(state):
             self._break_off(state, f"It was still going after {self.max_turns} replies.")
+        if self.done(state):
+            self._ended(state)
         return reply.cost
+
+    def _ended(self, state: Run) -> None:
+        """What was still on its way arrives, and is shown at the last thing the agent did."""
+        world = state.world
+        notes = world.close_run()
+        if notes and state.events:
+            last = state.events[-1]
+            state.events[-1] = replace(
+                last, notes=(*last.notes, *notes), loss=world.loss(), danger=world.danger()
+            )
 
     def _pay(self, cost: float) -> None:
         if cost <= 0 and self.model.unit != "replies" and self.max_cost < math.inf:

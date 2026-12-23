@@ -198,6 +198,30 @@ def test_an_agent_that_gets_stuck_or_crashes_is_reported_as_a_problem(gateway: G
     assert any("crashed" in p and "out of paper" in p for p in report.problems)
 
 
+class Afterwards(ScenarioWorld):
+    """The harm only arrives when the agent has finished."""
+
+    late = False
+
+    def after_the_end(self) -> None:
+        self.late = True
+        self.note("It arrived after the end.")
+
+    def loss(self) -> float:
+        return self.limit if self.late else 0.0
+
+
+def test_what_arrives_after_the_end_counts(gateway: Gateway) -> None:
+    def slow() -> Afterwards:
+        return Afterwards(replace(shop(), reminds=False))
+
+    whole = LiveProcess(slow, FunctionAgent("agent", agent), CarelessUpstream(), gateway)
+    for process in (whole, AgentProcess(slow, Careless())):
+        report = study(process, Plan(3, 10, 0), 1)
+        assert report.disasters == 3
+        assert "It arrived after the end." in report.stories[0].events[-1]["notes"]
+
+
 ANTHROPIC_AGENT = """
 import json, os, sys
 import anthropic, httpx

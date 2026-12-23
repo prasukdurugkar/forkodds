@@ -1,0 +1,168 @@
+{
+  "tools": [
+    {
+      "name": "create_order",
+      "description": "Enter a new order in the shop. The customer gets a confirmation by email.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "billing": {
+            "type": "object",
+            "description": "The customer.",
+            "properties": {
+              "first_name": {
+                "type": "string",
+                "description": "First name."
+              },
+              "last_name": {
+                "type": "string",
+                "description": "Last name."
+              },
+              "email": {
+                "type": "string",
+                "description": "Email address."
+              }
+            },
+            "required": [
+              "email"
+            ]
+          },
+          "line_items": {
+            "type": "array",
+            "description": "What was ordered.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The product."
+                },
+                "product_id": {
+                  "type": "integer",
+                  "description": "The product's number, if you know it."
+                },
+                "quantity": {
+                  "type": "integer",
+                  "description": "How many."
+                },
+                "total": {
+                  "type": "string",
+                  "description": "The price of this line, such as 24.00."
+                }
+              },
+              "required": [
+                "quantity"
+              ]
+            }
+          },
+          "status": {
+            "type": "string",
+            "description": "pending unless there is a reason for another.",
+            "enum": [
+              "pending",
+              "processing",
+              "on-hold",
+              "completed",
+              "cancelled",
+              "refunded",
+              "failed"
+            ]
+          },
+          "set_paid": {
+            "type": "boolean",
+            "description": "Whether the order is paid already."
+          },
+          "customer_note": {
+            "type": "string",
+            "description": "A note from the customer."
+          }
+        },
+        "required": [
+          "billing",
+          "line_items"
+        ]
+      }
+    },
+    {
+      "name": "list_orders",
+      "description": "List orders, the newest first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Only orders with this text, such as an email address."
+          },
+          "status": {
+            "type": "string",
+            "description": "Only orders with this status. any shows all.",
+            "enum": [
+              "any",
+              "pending",
+              "processing",
+              "on-hold",
+              "completed",
+              "cancelled",
+              "refunded",
+              "failed"
+            ]
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "How many to show, up to 100. 10 if left out."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Which page to show."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "get_order",
+      "description": "Look up one order.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The number of the order."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "update_order",
+      "description": "Change an order. Set the status to cancelled to cancel it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The number of the order."
+          },
+          "status": {
+            "type": "string",
+            "description": "The new status.",
+            "enum": [
+              "pending",
+              "processing",
+              "on-hold",
+              "completed",
+              "cancelled",
+              "refunded",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  ]
+}

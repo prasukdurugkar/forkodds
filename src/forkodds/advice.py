@@ -12,7 +12,7 @@ from typing import Any, Literal
 from forkodds.agent import GUARD
 from forkodds.world import World
 
-Cause = Literal["sent_again", "done_twice", "wrong"]
+Cause = Literal["sent_again", "done_twice", "blocked", "wrong"]
 
 
 @dataclass(frozen=True)
@@ -44,11 +44,14 @@ def advise(runs: Sequence[Sequence[Mapping[str, Any]]], world: World) -> Advice 
     where = f"In {count} of the {len(runs)} bad runs in this report"
     if count == len(runs):
         where = "In the bad run in this report" if count == 1 else f"In all {count} bad runs"
+        where = "In both bad runs" if count == 2 else where
     if finding.cause == "wrong":
         return _check_first(finding, where, world)
+    if finding.cause == "blocked":
+        return _find_your_own(finding, where, world)
     if world.reference_of(finding.tool):
         return _use_a_key(finding, where, world)
-    return _do_not_repeat(finding, where)
+    return _do_not_repeat(finding, where, world)
 
 
 def _find(events: Sequence[Mapping[str, Any]], world: World) -> _Finding | None:
@@ -57,8 +60,11 @@ def _find(events: Sequence[Mapping[str, Any]], world: World) -> _Finding | None:
     calls = [event for event in events if event["tool"] not in ("", GUARD)]
     at_harm = next((at for at, event in enumerate(calls) if event["loss"] > 0), None)
     if at_harm is None:
-        return None
-    harm = calls[at_harm]
+        if not any(event["loss"] > 0 for event in events):
+            return None
+        # Something slow went through after the agent had finished, so no call shows the harm.
+        at_harm = len(calls)
+    harm = calls[at_harm] if at_harm < len(calls) else {"tool": "", "subject": ""}
     earlier = calls[: at_harm + 1]
     tries: dict[tuple[str, str], list[int]] = {}
     for at, call in enumerate(earlier):
@@ -90,6 +96,11 @@ def _find(events: Sequence[Mapping[str, Any]], world: World) -> _Finding | None:
         for call in earlier[first + 1 : last]
     )
     silent = _was_silent(earlier, tries[mine][:-1])
+    if silent and any(
+        (call["tool"], call["subject"]) == mine and world.blocks_itself(str(call.get("result")))
+        for call in earlier[first + 1 : last]
+    ):
+        return _Finding("blocked", tool)
     key = _key(earlier, (first, last), world.reference_of(tool))
     return _Finding(
         "sent_again" if silent else "done_twice", tool, looked, "" if key == "same" else key
@@ -154,10 +165,27 @@ def _use_a_key(finding: _Finding, where: str, world: World) -> Advice:
     )
 
 
-def _do_not_repeat(finding: _Finding, where: str) -> Advice:
+def _find_your_own(finding: _Finding, where: str, world: World) -> Advice:
+    return Advice(
+        "After no answer, look for your own first try",
+        f"{where}, {finding.tool} got no answer, but it had worked. The agent tried again and "
+        "heard that the place was taken. It was taken by its own first try. So the agent chose "
+        "another one, and the customer now has two.",
+        (
+            "When a call got no answer, let your code look the customer up before anything else "
+            "is tried, and also when the system says that something is taken.",
+            "If nothing is there yet, wait a little and look again. A slow one can still arrive.",
+            "Only choose something else once you are sure that the first try didn't work.",
+        ),
+        world.check_code(finding.tool),
+        "the code behind this tool",
+    )
+
+
+def _do_not_repeat(finding: _Finding, where: str, world: World) -> Advice:
     return Advice(
         "Don't let the agent send it again by itself",
-        f"{_what_happened(finding, where)} As your settings describe it, this system has no key "
+        f"{_what_happened(finding, where)} {world.keyless} "
         "that would let it recognise the second one.",
         (
             f"In your code, write down each case before you call {finding.tool}, and refuse a "

@@ -3,10 +3,12 @@
 from forkodds.world import World
 from forkodds.worlds.cloud import CloudCleanup
 from forkodds.worlds.payments import PaymentCompany
+from forkodds.worlds.payments.calcom import CalCom
 from forkodds.worlds.payments.payouts import RazorpayPayouts
 from forkodds.worlds.payments.razorpay import Razorpay
 from forkodds.worlds.payments.shopify import Shopify
 from forkodds.worlds.payments.stripe import Stripe
+from forkodds.worlds.payments.woocommerce import WooCommerce
 from forkodds.worlds.refunds import RefundDesk, RefundDeskWithoutReferences
 from forkodds.worlds.support import RazorpayDesk
 
@@ -16,9 +18,10 @@ PAYMENTS: dict[str, type[PaymentCompany]] = {"razorpay": Razorpay, "stripe": Str
 COMPANIES: dict[str, type[PaymentCompany]] = PAYMENTS | {
     "razorpay-payouts": RazorpayPayouts,
     "shopify": Shopify,
+    "woocommerce": WooCommerce,
+    "cal-com": CalCom,
 }
-"""With those that send money in another way. The page doesn't know these."""
-
+"""With other systems in which the same thing can be done twice. The page doesn't know these."""
 
 READY_MADE: dict[str, type[World]] = {
     "refunds": RefundDesk,

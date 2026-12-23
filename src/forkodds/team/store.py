@@ -45,6 +45,7 @@ FACTS = (
     "judgement", "idle",
 )  # fmt: skip
 """The parts of a report that lists need, so that they don't have to read whole reports."""
+DATABASE = "forkodds.db"
 
 
 class Refused(Exception):
@@ -65,7 +66,7 @@ class Person:
 class Store:
     def __init__(self, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
-        self.path = folder / "forkodds.db"
+        self.path = folder / DATABASE
         self._lock = threading.Lock()
         self._db = sqlite3.connect(self.path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
@@ -363,7 +364,7 @@ class Store:
     @staticmethod
     def restore_from(copy: Path, folder: Path) -> Path | None:
         """Put a copy back. Returns where the data that was there before is kept."""
-        target = folder / "forkodds.db"
+        target = folder / DATABASE
         if not copy.is_file():
             raise Refused(f"There is no file {copy}.")
         try:

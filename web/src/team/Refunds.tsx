@@ -150,6 +150,14 @@ export function Refunds({ person }: { person: Person }) {
           ))}
         </dl>
       )}
+      {data.totals.some((total) => total.repeated > 0) && (
+        <p className="notice">
+          The guard helped, but your agent still has the fault: it asks twice.{" "}
+          {data.customers ? "With your own agent, make" : "Make"} a test of it, in the folder with your agent's
+          settings: <code>forkodds save --from-guard forkodds-team</code>. The last word is the guard's data folder.
+          Only the amount is copied, and nothing about the customer.
+        </p>
+      )}
 
       {data.latest.length ? (
         <>

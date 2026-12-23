@@ -16,7 +16,7 @@ Claude Haiku 5.5 worked 60 pretend days with each, 8 payments a day, with our pr
 | | Days | Days on which somebody was paid twice | Days on which somebody wasn't paid in full |
 |---|---|---|---|
 | Shopify refunds | 60 | **0** | 0 |
-| Razorpay payouts | 60 | **0** | 5 |
+| Razorpay payouts | 60 | **0** | 0 |
 
 In the runs we read, the reason was the key. The tool asks for one, and says to use the same one for another try. Claude made keys such as `refund-4149-41.00-wrong-cushion` from what it was paying, and used them again. An agent with a pretend Razorpay whose tool had no key [did pay twice](PAYMENTS.md#what-real-claude-did).
 

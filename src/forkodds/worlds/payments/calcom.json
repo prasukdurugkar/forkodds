@@ -1,0 +1,161 @@
+{
+  "tools": [
+    {
+      "name": "get_availability",
+      "description": "Show the free times between two dates.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "eventTypeId": {
+            "type": "integer",
+            "description": "The event type."
+          },
+          "start": {
+            "type": "string",
+            "description": "From this day or time, in UTC, such as 2026-01-06."
+          },
+          "end": {
+            "type": "string",
+            "description": "Until this day or time, in UTC."
+          }
+        },
+        "required": [
+          "eventTypeId",
+          "start",
+          "end"
+        ]
+      }
+    },
+    {
+      "name": "create_booking",
+      "description": "Book an appointment. The customer gets a confirmation by email.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "eventTypeId": {
+            "type": "integer",
+            "description": "The event type."
+          },
+          "start": {
+            "type": "string",
+            "description": "Start time in UTC, such as 2026-01-06T10:00:00Z."
+          },
+          "attendee": {
+            "type": "object",
+            "description": "The customer.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name."
+              },
+              "email": {
+                "type": "string",
+                "description": "Email address."
+              },
+              "timeZone": {
+                "type": "string",
+                "description": "Such as UTC."
+              }
+            },
+            "required": [
+              "name",
+              "email",
+              "timeZone"
+            ]
+          }
+        },
+        "required": [
+          "eventTypeId",
+          "start",
+          "attendee"
+        ]
+      }
+    },
+    {
+      "name": "get_bookings",
+      "description": "List bookings. Shows the upcoming ones if no status is given.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "attendeeEmail": {
+            "type": "string",
+            "description": "Only bookings of this customer."
+          },
+          "status": {
+            "type": "string",
+            "description": "Which bookings to show.",
+            "enum": [
+              "upcoming",
+              "recurring",
+              "past",
+              "cancelled",
+              "unconfirmed"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "get_booking",
+      "description": "Look up one booking.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bookingUid": {
+            "type": "string",
+            "description": "The uid of the booking."
+          }
+        },
+        "required": [
+          "bookingUid"
+        ]
+      }
+    },
+    {
+      "name": "reschedule_booking",
+      "description": "Move a booking to another time.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bookingUid": {
+            "type": "string",
+            "description": "The uid of the booking."
+          },
+          "start": {
+            "type": "string",
+            "description": "Start time in UTC, such as 2026-01-06T10:00:00Z."
+          },
+          "reschedulingReason": {
+            "type": "string",
+            "description": "Why it is moved."
+          }
+        },
+        "required": [
+          "bookingUid",
+          "start"
+        ]
+      }
+    },
+    {
+      "name": "cancel_booking",
+      "description": "Cancel a booking. The customer gets an email.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bookingUid": {
+            "type": "string",
+            "description": "The uid of the booking."
+          },
+          "cancellationReason": {
+            "type": "string",
+            "description": "Why it is cancelled."
+          }
+        },
+        "required": [
+          "bookingUid"
+        ]
+      }
+    }
+  ]
+}

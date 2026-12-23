@@ -72,6 +72,14 @@ def test_a_slow_payout_that_lands_during_the_next_one() -> None:
     assert "already wrong" in advice.why
 
 
+def test_harm_that_arrives_after_the_agent_has_finished() -> None:
+    first = call("create_payout", "a", 0, "no_answer", idempotency_key="1")
+    second = call("create_payout", "a", idempotency_key="2")
+    advice = advise([[first, second, call("", "", 1)]], COMPANIES["razorpay-payouts"]())
+    assert advice
+    assert "different key" in advice.why
+
+
 def test_refused_tries_are_not_the_cause() -> None:
     runs = [[pay("a", outcome="refused"), pay("a", 1)]]
     advice = advise(runs, PAYMENTS["stripe"]())

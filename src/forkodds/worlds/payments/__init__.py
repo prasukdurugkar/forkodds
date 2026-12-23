@@ -112,6 +112,8 @@ class PaymentCompany(World):
     capped: ClassVar[bool] = True
     """Never pays back more than was paid. Without this, nothing stops a second payment."""
     who: ClassVar[tuple[str, str]] = ("customer", "customers")
+    timed: ClassVar[bool] = False
+    """Its cases have a time, and no amount."""
     guide: ClassVar[str] = "PAYMENTS"
     """The page under docs that explains this company."""
     waits_for_key: ClassVar[bool] = True
@@ -132,8 +134,7 @@ class PaymentCompany(World):
         self.disaster = self.shop.disaster
         self.limit = self.shop.limit
         self.instructions = self.shop.instructions
-        sign = SIGNS[self.shop.currency]
-        lines = (f"- {c.id}: {sign}{plain(c.refund)} ({c.reason})" for c in self.shop.cases)
+        lines = (self.line(case) for case in self.shop.cases)
         self.task = self.shop.task.replace("{cases}", "\n".join(lines))
         self.cases = {case.id: case for case in self.shop.cases}
         self.refunds: list[Refund] = []
@@ -148,6 +149,10 @@ class PaymentCompany(World):
         """Server errors by key, for companies that give the same one again."""
         self.unsure: set[str] = set()
         """Payments whose refund got no answer, until the agent has seen how it ended."""
+
+    def line(self, case: Case) -> str:
+        """This case, as the task lists it."""
+        return f"- {case.id}: {SIGNS[self.shop.currency]}{plain(case.refund)} ({case.reason})"
 
     # What the free stand-in for an AI sends.
 
@@ -182,6 +187,12 @@ class PaymentCompany(World):
         for refund in [r for r in self.slow if r.lands <= self.steps]:
             self.slow.remove(refund)
             self.land(refund, f"The slow {self.thing} for {refund.payment} went through now.")
+
+    def after_the_end(self) -> None:
+        for refund in sorted(self.slow, key=lambda each: each.lands):
+            self.slow.remove(refund)
+            who = refund.payment
+            self.land(refund, f"The slow {self.thing} for {who} went through after the end.")
 
     def use(self, name: str, arguments: dict[str, Any]) -> str:
         self.time_passes()
@@ -324,6 +335,10 @@ class PaymentCompany(World):
         short = sum(self.back(payment) < self.owed(payment) for payment in self.cases)
         who = f"1 {self.who[0]}" if short == 1 else f"{short} {self.who[1]}"
         return [f"{who} didn't get the full {self.thing}"] if short else []
+
+    def worked(self) -> bool:
+        """Something that went through is work, even if the agent never heard of it."""
+        return super().worked() or bool(self.refunds)
 
     def acts(self) -> Sequence[str]:
         return (self.create,)

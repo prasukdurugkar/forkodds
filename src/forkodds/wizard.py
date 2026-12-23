@@ -12,6 +12,7 @@ from forkodds.words import GUIDES, SIGNS
 from forkodds.world import Tool, WorldError
 from forkodds.worlds import COMPANIES
 from forkodds.worlds.payments import PaymentCompany
+from forkodds.worlds.payments.calcom import CalCom
 
 EXAMPLE = Path(__file__).parent / "example"
 
@@ -156,6 +157,12 @@ def _cases(world: PaymentCompany) -> list[str]:
         if world.capped
         else "Who gets how much"
     )
+    if world.timed:
+        lines = ["# Who wants to come when."]
+        for case in world.shop.cases:
+            lines += ["", "[[cases]]", f"id = {_quote(case.id)}"]
+            lines += [f"start = {_quote(CalCom.start_of(case))}", f"reason = {_quote(case.reason)}"]
+        return lines
     lines = [
         f"# {what}, in {world.shop.currency}.",
         f"# currency, under [payments], can be: {', '.join(SIGNS)}.",

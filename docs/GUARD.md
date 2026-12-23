@@ -242,6 +242,21 @@ We did this with [`examples/razorpay_agent`](../examples/razorpay_agent) and Cla
 
 The agent, its prompt and the settings were the same. 0 of 240 means that it is very likely rarer than 1 in 66 here, not that it can't happen. Both together cost $0.52. No real money and no real Razorpay were involved.
 
+## Turn what it saw into tests
+
+The guard keeps a second refund from going out, but the agent still has the fault. Let your test learn from it. In the folder with your agent's `forkodds.toml`, with the guard's `--data` folder:
+
+```
+forkodds save --from-guard forkodds-team
+forkodds test --without-guard
+```
+
+For up to 5 refunds that an agent asked for twice, this adds a pretend case with the same amount to your settings, and two [saved failures](CI.md): one in which the first answer gets lost, and one in which the refund is slow. From then on, every test plays them.
+
+- **Nothing about your customers is saved.** The ids are made up, and notes and claims are left out. Only the amount is real.
+- The guard's log says that the agent asked twice, not why. So this tests the two kinds of bad luck in which asking twice pays twice.
+- If your settings had no `[[cases]]` of their own, the new ones replace the built-in ones.
+
 ## On a server
 
 The guard is part of the [team dashboard](TEAM.md): the same people and roles, folder and backups. Members and admins can agree to refunds. Viewers can only look. With Docker, in a copy of the repository, after writing `forkodds.toml`:

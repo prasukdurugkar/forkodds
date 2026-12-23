@@ -555,6 +555,7 @@ class LiveProcess(AgentProcess):
         self._follow(state, source, _text_of(reply), calls_in(reply))
         if state.turns >= self.max_turns and not self.done(state):
             self._break_off(state, f"It was still going after {self.max_turns} replies.")
+            self._ended(state)
         return cost
 
     def _launch(self, state: LiveRun) -> Session:
@@ -587,6 +588,7 @@ class LiveProcess(AgentProcess):
         assert state.session
         world = state.world
         arrived: list[Arrived] = []
+        gone = False
         earlier = {turn.answer.output for turn in state.tape if isinstance(turn, ToolTurn)}
         while True:
             arrival = self._next(state.session)
@@ -605,7 +607,7 @@ class LiveProcess(AgentProcess):
                 else:
                     state.said_done = True
                 self.watch.turn(asked, arrived, None, earlier, state.stopped or "")
-                self.watch.ended(bool(world.problems()))
+                gone = True
                 break
             if isinstance(request, GuardSaid):
                 state.events.append(self._event(state, said, GUARD, {}, request.text, ()))
@@ -627,6 +629,10 @@ class LiveProcess(AgentProcess):
             arrival.answer(answer)
         if said:
             state.events.append(self._event(state, said, "", {}, "", ()))
+        if self.done(state):
+            self._ended(state)
+        if gone:
+            self.watch.ended(bool(world.problems()))
 
     def _bring_back(self, state: LiveRun, asked: str) -> None:
         """Start the agent again and replay the run. A copy that breaks down gets a new chance.

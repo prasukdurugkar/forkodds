@@ -13,6 +13,7 @@ from test_traps import call
 from test_watch import agent
 
 from forkodds.gateway import Gateway
+from forkodds.guard.rules import COMPANIES as GUARDED
 from forkodds.guard.rules import Rules
 from forkodds.live import Connection, FunctionAgent, LiveProcess
 from forkodds.project import read_project
@@ -131,7 +132,7 @@ def play(gateway: Gateway, company: str, guard: Rules | None, plan: Plan) -> Rep
     return study(process, plan, 1, workers=4)
 
 
-@pytest.mark.parametrize("company", sorted(COMPANIES))
+@pytest.mark.parametrize("company", sorted(GUARDED))
 def test_the_guard_ends_double_refunds(gateway: Gateway, company: str) -> None:
     plan = Plan(60, 20, 5)
     rules = Rules(company, COMPANIES[company].usual.currency, 10**7, 10**9, accounts=(ACCOUNT,))

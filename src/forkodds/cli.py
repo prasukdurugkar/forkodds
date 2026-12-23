@@ -90,7 +90,7 @@ def _parser() -> argparse.ArgumentParser:
     init = commands.add_parser("init", help="set up ForkOdds for your own agent")
     init.add_argument("--tools", type=Path, help="your agent's tool list, in JSON, or OpenAPI")
     init.add_argument(
-        "--for", dest="company", choices=COMPANIES, help="your agent sends money through this"
+        "--for", dest="company", choices=COMPANIES, help="your agent works with this system"
     )
     init.add_argument(
         "--tickets", action="store_true", help="it also answers support tickets. Needs --for"
@@ -166,7 +166,13 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--workers", type=int, help="runs at the same time (chosen for you)")
 
     save = commands.add_parser("save", help="save the disasters in a report, to test them again")
-    save.add_argument("report", type=Path, help="the .json file next to a report")
+    save.add_argument("report", type=Path, nargs="?", help="the .json file next to a report")
+    save.add_argument(
+        "--from-guard",
+        type=Path,
+        metavar="DATA",
+        help="the guard's --data folder: save what agents asked for twice, with made-up ids",
+    )
     save.add_argument("--folder", type=Path, default=Path(FAILURES))
     save.set_defaults(run=_save)
 
@@ -572,6 +578,16 @@ def _show_progress(progress: Progress) -> None:
 
 
 def _save(arguments: argparse.Namespace) -> int:
+    if (arguments.report is None) == (arguments.from_guard is None):
+        raise UsageError("Name a report to save from, or the guard's data with --from-guard.")
+    if arguments.from_guard:
+        from forkodds.guard.lessons import learn
+
+        files, said = learn(arguments.from_guard, Path(SETTINGS), arguments.folder)
+        print("\n".join([*(f"Saved {path}" for path in files), said]))
+        if files:
+            print("\nCheck your agent without the guard's help: forkodds test --without-guard")
+        return 0
     saved = save_failures(_read_report(arguments.report), arguments.folder)
     if not saved:
         print("Every disaster in this report was already saved.")
