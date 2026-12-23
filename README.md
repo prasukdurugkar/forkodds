@@ -8,11 +8,15 @@ It is for teams whose AI can send money, change orders, cancel bookings or delet
 
 ![Part of a report: four steps that lost ₹10,000](docs/report.jpg)
 
+**[Try it in your browser](https://forkodds.netlify.app)**: build a refund robot, then watch how it loses money.
+
 ## Try it, free
 
-You need Python 3.11 or newer. In this folder:
+You need Python 3.11 or newer, and Git:
 
 ```
+git clone https://github.com/prasukdurugkar/forkodds
+cd forkodds
 python -m venv .venv
 .venv\Scripts\activate          # on macOS and Linux: source .venv/bin/activate
 pip install ".[llm,team]"

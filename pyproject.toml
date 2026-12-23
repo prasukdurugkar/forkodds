@@ -11,6 +11,10 @@ requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = ["numpy>=2.0", "scipy>=1.14"]
 
+[project.urls]
+Homepage = "https://forkodds.netlify.app"
+Source = "https://github.com/prasukdurugkar/forkodds"
+
 [project.optional-dependencies]
 llm = ["anthropic>=2.25", "httpx>=0.28"]
 team = ["starlette>=0.45", "uvicorn>=0.34"]

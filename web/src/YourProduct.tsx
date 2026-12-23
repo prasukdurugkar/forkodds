@@ -1,4 +1,5 @@
 import dashboard from "./dashboard.jpg";
+import { INSTALL } from "./code.ts";
 import { Command } from "./Command.tsx";
 
 const SETTINGS = `[agent]
@@ -37,13 +38,14 @@ export function YourProduct() {
       <ol className="steps-list">
         <li>
           <div>
-            <h3>Say what your tools do</h3>
+            <h3>Install it, and say what your tools do</h3>
             <p>
               Give ForkOdds the tool list you already have, from OpenAI, Anthropic, MCP or OpenAPI. It
               writes a settings file, and you correct it. No code.
             </p>
           </div>
           <div>
+            <Command>{INSTALL}</Command>
             <Command>forkodds init --tools tools.json</Command>
             <Command>{SETTINGS}</Command>
           </div>

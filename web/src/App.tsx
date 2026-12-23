@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CODE } from "./code.ts";
 import { DayStory } from "./DayStory.tsx";
 import type { Day, Rules } from "./desk.ts";
 import { Findings } from "./Findings.tsx";
@@ -33,6 +34,7 @@ export function App() {
           <a href="#your-product">Use it on your agent</a>
           <a href="#robot">Try it here</a>
           <a href="#real-ai">Test a real AI</a>
+          <a href={CODE}>Code on GitHub</a>
         </nav>
         <h1>Your AI can pay refunds. How often will it pay twice?</h1>
         <div className="brief">

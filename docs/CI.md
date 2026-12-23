@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: OWNER/forkodds@v1
+      - uses: prasukdurugkar/forkodds@main
         with:
           arguments: --runs 60 --repeats 0
           compare-with: main
@@ -65,13 +65,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: OWNER/forkodds@v1
+      - uses: prasukdurugkar/forkodds@main
         with:
           arguments: --at-most 1/1000 --max-dollars 10
           send: true
 ```
 
-Replace `OWNER` with wherever this repository is hosted. The result appears on the pull request's summary page, and the report is kept as an artifact. If your agent needs its own Python packages or Node.js, install them in a step before. ForkOdds keeps its own packages apart, and starts your agent with the ones from your steps.
+For steady results, replace `main` with the commit you tested. The result appears on the pull request's summary page, and the report is kept as an artifact. If your agent needs its own Python packages or Node.js, install them in a step before. ForkOdds keeps its own packages apart, and starts your agent with the ones from your steps.
 
 GitHub doesn't give secrets to pull requests from forks, so the test can't run for those.
 

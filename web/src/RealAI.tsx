@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CODE, INSTALL } from "./code.ts";
 import { Command } from "./Command.tsx";
 import { useRealTest, type Outcome, type RealTest, type Status, type World } from "./realTest.ts";
 
@@ -46,8 +47,11 @@ function Setup() {
         not.
       </p>
       <div>
-        <p className="note">In the ForkOdds folder, with your key set up as the README shows:</p>
-        <Command>{`pip install ".[llm]"`}</Command>
+        <p className="note">
+          You need Python 3.11 or newer. The <a href={CODE}>guide on GitHub</a> shows how to set up
+          your key.
+        </p>
+        <Command>{INSTALL}</Command>
         <Command>forkodds serve</Command>
         <p className="note">No key? This one is free and uses a pretend AI:</p>
         <Command>forkodds serve --ai pretend</Command>
