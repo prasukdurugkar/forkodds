@@ -10,7 +10,7 @@ import styles from "./Days.module.css";
 
 const COPIES = 90;
 /** A phone has room for fewer lines. */
-const FEWER = 60;
+const FEWER = 34;
 /** Seconds that a red line needs to run back to the morning. */
 const BACK = 1.1;
 

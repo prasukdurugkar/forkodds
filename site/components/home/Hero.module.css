@@ -74,45 +74,36 @@
   }
 }
 
-/* A phone is tall, so the picture is as well. It fills what the words and the buttons leave free. */
+.short {
+  display: none;
+}
+
+/* On a phone: the question, what to do, and the picture in all the room that is left. */
 @media (max-width: 699px) {
   .hero {
-    grid-template-rows: auto auto minmax(240px, 1fr) auto auto;
-    min-height: calc(100svh - var(--header));
-    padding-block: 1.3rem 1.2rem;
+    grid-template-rows: auto minmax(230px, 1fr) auto;
+    min-height: min(calc(100svh - var(--header)), 860px);
+    padding-block: 1.1rem 0.8rem;
   }
 
-  .words,
-  .words > div {
-    display: contents;
-  }
-
-  .words h1,
-  .words p,
-  .go {
-    margin-inline: var(--edge);
+  .words {
+    gap: 0.7rem;
   }
 
   .words h1 {
-    font-size: clamp(2.3rem, 11.6vw, 3.4rem);
+    font-size: clamp(2.3rem, 12vw, 3.6rem);
   }
 
   .words p {
-    margin-top: 0.8rem;
     font-size: 1rem;
-  }
-
-  .days {
-    order: 1;
-    margin-top: 1.3rem;
+    line-height: 1.4;
   }
 
   .go {
-    order: 2;
     display: grid;
     grid-template-columns: auto auto;
     gap: 0.6rem;
-    margin-top: 0.6rem;
+    margin-top: 0.9rem;
   }
 
   .go a {
@@ -120,16 +111,26 @@
     font-size: clamp(0.88rem, 4vw, 1rem);
   }
 
+  .days {
+    min-height: 230px;
+    margin-top: 0.9rem;
+  }
+
   .caption {
-    order: 3;
-    padding-top: 0.9rem;
+    padding-top: 0.4rem;
   }
 
-  .caption p {
-    font-size: 0.9rem;
-  }
-
-  .caption span {
+  .long {
     display: none;
+  }
+
+  .short {
+    display: inline;
+  }
+
+  .caption .short {
+    display: block;
+    color: var(--ink);
+    font-size: 0.95rem;
   }
 }

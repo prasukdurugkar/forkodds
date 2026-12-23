@@ -1,11 +1,11 @@
 "use client";
 
-import { MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import type MiniSearch from "minisearch";
-import type { SearchResult } from "minisearch";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Part } from "@/lib/markdown";
+import { around, IDEAS, indexOf } from "@/lib/search";
 import { file } from "@/lib/site";
 import styles from "./Search.module.css";
 
@@ -24,24 +24,9 @@ export function SearchButton({ wide = false }: { wide?: boolean }) {
 type Index = MiniSearch<Part>;
 
 async function load(): Promise<Index> {
-  const [{ default: Engine }, reply] = await Promise.all([import("minisearch"), fetch(file("/search.json"))]);
+  const reply = await fetch(file("/search.json"));
   if (!reply.ok) throw new Error(`The search index could not be loaded (${reply.status}).`);
-  const index = new Engine<Part>({
-    fields: ["heading", "guide", "text"],
-    storeFields: ["heading", "guide", "address", "text"],
-    searchOptions: { boost: { heading: 4, guide: 2 }, prefix: true, fuzzy: 0.15, combineWith: "AND" },
-  });
-  index.addAll((await reply.json()) as Part[]);
-  return index;
-}
-
-/** The words around the first match, so that a result shows why it was found. */
-function around(result: SearchResult): string {
-  const text = result.text as string;
-  const lower = text.toLowerCase();
-  const at = Math.min(...result.terms.map((term) => lower.indexOf(term)).filter((place) => place >= 0));
-  const start = Number.isFinite(at) ? Math.max(0, at - 50) : 0;
-  return `${start ? "..." : ""}${text.slice(start, start + 150)}${text.length > start + 150 ? "..." : ""}`;
+  return indexOf((await reply.json()) as Part[]);
 }
 
 export function Search() {
@@ -117,7 +102,7 @@ export function Search() {
             type="search"
             autoFocus
             autoComplete="off"
-            placeholder="Search: idempotency key, max_dollars, LangGraph"
+            placeholder="Search the docs"
             value={words}
             role="combobox"
             aria-expanded={results.length > 0}
@@ -129,8 +114,8 @@ export function Search() {
             }}
             onKeyDown={move}
           />
-          <button type="button" onClick={() => dialog.current?.close()}>
-            Close
+          <button type="button" aria-label="Close the search" onClick={() => dialog.current?.close()}>
+            <XIcon size={20} aria-hidden />
           </button>
         </label>
         {failed && !index && (
@@ -144,7 +129,21 @@ export function Search() {
           </p>
         )}
         {!asked && !failed && (
-          <p className={styles.note}>Type a word, a setting, or part of a message that you saw.</p>
+          <div className={styles.ideas}>
+            <p>Type a word, a setting, or part of a message that you saw. Or try one of these:</p>
+            {IDEAS.map((idea) => (
+              <button
+                key={idea}
+                type="button"
+                onClick={() => {
+                  setWords(idea);
+                  setChosen(0);
+                }}
+              >
+                {idea}
+              </button>
+            ))}
+          </div>
         )}
         <ul ref={list} id="search-results" role="listbox" aria-label="Results" className={styles.results}>
           {results.map((result, place) => (
@@ -158,7 +157,7 @@ export function Search() {
             >
               <b>{result.heading || result.guide}</b>
               {result.heading && <span>{result.guide}</span>}
-              <p>{around(result)}</p>
+              <p>{around({ text: result.text, terms: result.terms })}</p>
             </li>
           ))}
         </ul>

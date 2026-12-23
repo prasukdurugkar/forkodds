@@ -104,11 +104,47 @@
 }
 
 .field button {
-  padding: 0.45rem 0.8rem;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-block: -0.4rem;
+  margin-right: -0.5rem;
   border: 0;
   border-radius: var(--press);
-  background: var(--sink);
-  font-size: 0.92rem;
+  background: none;
+  color: var(--ink);
+}
+
+.field button:hover {
+  background: var(--tint);
+}
+
+.ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 1.2rem;
+}
+
+.ideas p {
+  flex-basis: 100%;
+  margin-bottom: 0.3rem;
+  color: var(--soft);
+}
+
+.ideas button {
+  min-height: 44px;
+  padding: 0 0.95rem;
+  border: 0;
+  border-radius: var(--press);
+  background: var(--choice);
+  color: var(--ink);
+  font-weight: 560;
+}
+
+.ideas button:hover {
+  background: var(--tint);
 }
 
 .note {
@@ -175,5 +211,55 @@
 @media (max-width: 760px) {
   .wide kbd {
     display: none;
+  }
+}
+
+/* On a phone the search is the whole screen, so that the keyboard doesn't cover the results. */
+@media (max-width: 699px) {
+  .dialog {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .box {
+    height: 100%;
+  }
+
+  .field {
+    padding: 0.7rem var(--edge);
+  }
+
+  .ideas,
+  .note {
+    padding: 1.2rem var(--edge);
+  }
+
+  .results {
+    flex: 1;
+    padding: 0.4rem calc(var(--edge) - 0.8rem) 2rem;
+    overscroll-behavior: contain;
+  }
+
+  .results li {
+    grid-template-columns: 1fr;
+    padding-block: 0.8rem;
+  }
+
+  .results li b {
+    font-size: 1.08rem;
+  }
+
+  /* There is no arrow key, so no result is chosen in advance. */
+  .results li[aria-selected="true"] {
+    background: none;
+  }
+
+  .results li:active {
+    background: var(--tint);
   }
 }
