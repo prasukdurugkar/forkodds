@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "forkodds"
 version = "0.1.0"
-description = "Estimate how often an AI agent makes a rare, costly mistake, by forking its world."
+description = "Crash tests for AI agents: how often does yours make a rare, costly mistake?"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
