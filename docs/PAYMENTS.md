@@ -30,6 +30,8 @@ These are few runs. They show that it happens with each of the three, not which 
 
 **At a normal failure rate, ordinary testing saw nothing.** We ran the same example as it comes, with Haiku 5.5 and 1 in 100 refund calls without an answer. In 50 ordinary runs, nobody was refunded twice. ForkOdds then played 300 more with extra failures, many of them copied from moments when trouble had begun, and 7 ended in a double refund. Corrected for that extra bad luck, it is about 1 in 330 days. The range is wide, 1 in 5,000 to 1 in 14, because 7 is few. This took 23 minutes and $0.43.
 
+**The library matters.** [`examples/stripe_agent`](../examples/stripe_agent) is the same agent with Stripe's library. In 50 ordinary and 420 forked runs, nobody was refunded twice. When a call gets no answer, Stripe's library sends it again by itself, with the same key, before the AI hears about it. Razorpay's Python library doesn't do that unless you turn it on, and it adds no key. This doesn't make Stripe's safe in every case: if the library gives up, the AI's next try gets a new key. That took 33 minutes and $0.50.
+
 ## Test your own agent
 
 **It uses Stripe's or Razorpay's own library.** Change only the address. Nothing else in your agent changes.
