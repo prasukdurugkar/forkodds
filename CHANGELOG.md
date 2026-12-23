@@ -1,6 +1,6 @@
 # Changes
 
-## Next version
+## 0.3.0
 
 - The page of `forkodds serve` can test your own agent. It finds the agent in your folder, says what is missing, and tests it with a pretend Stripe or Razorpay. If you have no agent, it makes a small one.
 - Every report says how to fix what it found: "How to fix this", with code to copy. It does so when the steps show a cause that ForkOdds knows.

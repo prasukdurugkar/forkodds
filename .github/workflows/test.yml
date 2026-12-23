@@ -38,6 +38,10 @@ jobs:
       - run: pip install .
       - run: forkodds test refunds --ai pretend
       - run: python -c "import forkodds.live, forkodds.models.claude, forkodds.team.server"
+      - name: Check that the example agents are in the package
+        run: |
+          cd "$RUNNER_TEMP"
+          python -c "from pathlib import Path; from forkodds.myagent import make_example as m; m(Path(), 'stripe'); m(Path(), 'razorpay')"
 
   web:
     runs-on: ubuntu-latest
