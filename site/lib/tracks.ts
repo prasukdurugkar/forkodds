@@ -44,9 +44,11 @@ export function forked(rules: Rules, copies: number, seed: number, wanted: reado
 }
 
 /** `shape` is the width of the box divided by its height, so that curls come out round. */
-export function draw(segments: Segment[], shape: number, seed: number, left = LEFT): Picture {
+export function draw(segments: Segment[], shape: number, seed: number): Picture {
   const random = randomness(seed);
-  const column = (RIGHT - left) / COLUMNS;
+  const column = (RIGHT - LEFT) / COLUMNS;
+  // In a picture that is not long, the columns are narrow, and the curls need more room than one.
+  const room = Math.max(column, Math.min(0.32, 0.36 / shape));
   const between = (low: number, high: number) => low + (high - low) * random();
   const ends = new Map<number, { x: number; y: number }>();
   const tracks: Track[] = [];
@@ -56,14 +58,16 @@ export function draw(segments: Segment[], shape: number, seed: number, left = LE
     const here = segments.filter((segment) => segment.stage === stage);
     if (!here.length) break;
     const startOf = (segment: Segment) =>
-      segment.parent === null ? { x: left, y: 0.5 } : ends.get(segment.parent)!;
+      segment.parent === null ? { x: LEFT, y: 0.5 } : ends.get(segment.parent)!;
     const passed = here
       .filter(({ outcome }) => outcome !== "ended")
       .sort((a, b) => startOf(a).y - startOf(b).y);
     passed.forEach((segment, place) => {
       const even = (place + 0.5) / passed.length;
-      const y = 0.08 + 0.84 * even + between(-0.18, 0.18) / Math.max(4, passed.length);
-      ends.set(segment.id, { x: left + column * (stage + 1), y });
+      // A picture that is not long opens slowly, like a bell. Otherwise it would look like a box.
+      const spread = 0.84 * (shape < 1.4 ? Math.min(1, 0.55 + 0.2 * stage) : 1);
+      const y = 0.5 + spread * (even - 0.5) + between(-0.18, 0.18) / Math.max(4, passed.length);
+      ends.set(segment.id, { x: LEFT + column * (stage + 1), y });
     });
 
     for (const segment of here) {
@@ -72,7 +76,7 @@ export function draw(segments: Segment[], shape: number, seed: number, left = LE
       const end = ends.get(segment.id);
       const points = end
         ? glide(start, end, shape, between(-0.02, 0.02))
-        : curl(start, stage, reached(segment), shape, column, random);
+        : curl(start, stage, reached(segment), shape, room, random);
       tracks.push({ segment, points, from, to: from + STAGE * (end ? 0.55 : between(0.5, 0.95)) });
     }
     first += STAGE;
@@ -131,7 +135,7 @@ function curl(start: Place, stage: number, reached: number, shape: number, width
   let y = start.y / shape;
   let heading = (random() - 0.5) * (stage === 0 ? 1.5 : 1.05);
   if (inwards) heading = side * (Math.abs(heading) * 1.25 - 0.12);
-  const tightest = 1 / (0.0028 + 0.0055 * random());
+  const tightest = 1 / (width * (0.015 + 0.029 * random()));
   const turning = straight / (straight + winding);
   for (let i = 0; i < steps; i++) {
     points[2 * i] = x;

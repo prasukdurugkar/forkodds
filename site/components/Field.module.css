@@ -85,3 +85,9 @@
     transform: translateX(-102%);
   }
 }
+
+@media (max-width: 699px) {
+  .wipe {
+    height: 170px;
+  }
+}

@@ -80,3 +80,74 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* On a phone the answer, all hundred tests and the slider fit on one screen, so that you see what you change. */
+@media (max-width: 699px) {
+  .miss {
+    gap: 0;
+  }
+
+  .words {
+    display: contents;
+  }
+
+  .answer {
+    order: 1;
+    margin-top: 1.4rem;
+    font-size: 1.08rem;
+  }
+
+  .answer strong {
+    font-size: 4rem;
+  }
+
+  .miss figure {
+    order: 2;
+    margin-top: 1.1rem;
+  }
+
+  .grid {
+    gap: 3px;
+  }
+
+  .grid i {
+    aspect-ratio: 2.1;
+    border-radius: 3px;
+  }
+
+  .grid svg {
+    width: auto;
+    height: 74%;
+  }
+
+  .grid i:not([data-seen]) svg {
+    opacity: 0.45;
+  }
+
+  .grid i[data-seen] {
+    transform: none;
+  }
+
+  .miss figcaption {
+    margin-top: 0.7rem;
+    font-size: 0.92rem;
+    line-height: 1.45;
+  }
+
+  .words label {
+    order: 3;
+    margin-top: 1.3rem;
+    font-size: 1.08rem;
+  }
+
+  .words input {
+    order: 4;
+    width: 100%;
+  }
+
+  .more {
+    order: 5;
+    margin-top: 0.3rem;
+    font-size: 1rem;
+  }
+}

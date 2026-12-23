@@ -13,11 +13,15 @@
   transition: transform 0.7s var(--ease);
 }
 
+.lines {
+  display: none;
+}
+
 .picture:hover img {
   transform: scale(1.015);
 }
 
-.picture span {
+.picture > span {
   display: block;
   padding: 1rem 1.4rem;
   background: #ce1141;
@@ -26,7 +30,7 @@
   font-weight: 640;
 }
 
-.picture:hover span {
+.picture:hover > span {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
@@ -69,5 +73,68 @@
 
   .limits > a {
     grid-column: 1;
+  }
+}
+
+@media (max-width: 699px) {
+  .picture {
+    margin-top: 1.5rem;
+    color: #0f1522;
+  }
+
+  .picture img {
+    display: none;
+  }
+
+  .lines {
+    display: grid;
+    justify-items: start;
+    gap: 0.45rem;
+    padding: 1.2rem 1.1rem 1.3rem;
+    line-height: 1.4;
+  }
+
+  .lines q {
+    margin-bottom: 0.4rem;
+    font: 700 1.4rem/1.2 var(--display);
+    font-stretch: 90%;
+    letter-spacing: -0.015em;
+    quotes: "“" "”";
+  }
+
+  .lines p {
+    margin-bottom: 0.3rem;
+    color: #485266;
+  }
+
+  .lines b {
+    color: #0f1522;
+  }
+
+  .lines em {
+    padding: 0.3rem 0.65rem;
+    background: #b50d38;
+    color: #ffffff;
+    font-size: 0.95rem;
+    font-style: normal;
+    font-weight: 600;
+  }
+
+  .limits {
+    gap: 1rem;
+    margin-top: 2.4rem;
+  }
+
+  .limits dl {
+    gap: 1rem;
+  }
+
+  .limits dt {
+    font-size: 1.1rem;
+  }
+
+  .limits dd {
+    font-size: 1rem;
+    line-height: 1.5;
   }
 }

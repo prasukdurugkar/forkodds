@@ -25,8 +25,9 @@
 }
 
 .setup label span {
-  display: grid;
+  display: flex;
   align-items: center;
+  gap: 0.6rem;
   min-height: 48px;
   padding: 0.4rem 1.05rem;
   border-radius: var(--press);
@@ -34,6 +35,22 @@
   font-size: 1.05rem;
   cursor: pointer;
   transition: background-color 0.2s, color 0.2s, transform 0.25s var(--ease);
+}
+
+.setup label svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.setup label b {
+  font-weight: inherit;
+}
+
+/* The short names, and the full name above the answer, are for phones. */
+.setup label em,
+.answer h3 {
+  display: none;
 }
 
 .setup label:hover span {
@@ -64,5 +81,73 @@
 @media (max-width: 860px) {
   .setup {
     grid-template-columns: 1fr;
+  }
+}
+
+/* On a phone, all choices are logos like on its own home screen, and the answer is right below them. */
+@media (max-width: 699px) {
+  .setup {
+    gap: 1.3rem;
+    margin-top: 1.5rem;
+  }
+
+  .setup fieldset {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .setup legend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .setup label:last-child {
+    grid-column: span 2;
+  }
+
+  .setup label span {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.4rem;
+    height: 4.7rem;
+    padding: 0.3rem 0.1rem;
+    font-size: 0.78rem;
+    font-weight: 560;
+    line-height: 1.1;
+  }
+
+  .setup label svg {
+    width: 25px;
+    height: 25px;
+  }
+
+  .setup label b {
+    display: none;
+  }
+
+  .setup label em {
+    display: block;
+    font-style: normal;
+    white-space: nowrap;
+  }
+
+  .answer h3 {
+    display: block;
+    margin-bottom: 0.7rem;
+    font-size: 1.35rem;
+  }
+
+  .answer p {
+    min-height: 0;
+    margin-block: 0.8rem 1rem;
+    font-size: 1rem;
+  }
+
+  .answer > a {
+    width: 100%;
   }
 }

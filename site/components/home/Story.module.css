@@ -219,6 +219,8 @@
   color: #ffffff;
   font-weight: 680;
   font-variant-numeric: tabular-nums;
+  /* The road is the container, so 100cqw is its length. */
+  transform: translateX(calc(var(--at) * (100cqw - var(--note))));
   transition: background-color 0.4s;
 }
 
@@ -272,42 +274,195 @@
   }
 }
 
-@media (max-width: 680px) {
+/* On a phone the money moves down: the agent above, the customer below, and the story under them like in a film. */
+@media (max-width: 699px) {
+  .story {
+    height: 380vh;
+  }
+
+  .view {
+    height: calc(100svh - var(--header));
+  }
+
+  .view::before {
+    clip-path: circle(0 at 80% 74%);
+  }
+
+  .view[data-twice]::before {
+    clip-path: circle(150% at 80% 74%);
+  }
+
+  .row {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 1.1rem;
+    height: 100%;
+    padding-block: 1.4rem 1.6rem;
+  }
+
+  .words {
+    display: contents;
+  }
+
+  .view[data-twice] .words h2,
+  .view[data-twice] .words li {
+    color: #ffffff;
+  }
+
+  .words h2 {
+    font-size: clamp(1.9rem, 9vw, 2.6rem);
+  }
+
+  /* All beats share one place. The bar above them shows how far the story is. */
+  .words ol {
+    order: 2;
+    position: relative;
+    display: grid;
+    margin: 0;
+    padding-top: 1.1rem;
+  }
+
+  .words li,
+  .words li[data-now] {
+    display: block;
+    grid-area: 1 / 1;
+    position: static;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .words li::before,
+  .words li[data-now]::before {
+    top: 0;
+    left: calc(var(--place) * 20%);
+    width: calc(20% - 5px);
+    height: 5px;
+    transform: none;
+  }
+
+  .words h3 {
+    font-size: 1.3rem;
+  }
+
+  .words li p {
+    max-height: none;
+    margin-top: 0.25rem;
+    font-size: 1rem;
+  }
+
+  .words li h3,
+  .words li p {
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 0.2s, transform 0.4s var(--ease);
+  }
+
+  .words li[data-now] h3,
+  .words li[data-now] p {
+    max-height: none;
+    opacity: 1;
+    transform: none;
+    transition-delay: 0.12s;
+  }
+
   .stage {
-    grid-template-columns: 1fr 1fr;
-    gap: 0 0.8rem;
+    order: 1;
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    height: 100%;
+    max-height: 30rem;
   }
 
   .side {
-    grid-template-rows: 4.4rem auto 1fr;
-    min-height: 0;
-    padding: 0.9rem 0.5rem;
+    grid-template: auto auto / auto minmax(0, 1fr) auto;
+    justify-items: start;
+    align-content: center;
+    gap: 0 0.9rem;
+    min-height: 4.6rem;
+    padding: 0.7rem 1rem;
+    text-align: left;
   }
 
-  .side :global(span[data-mood]) {
-    font-size: 58px !important;
+  .side > :global(span[data-mood]) {
+    grid-row: 1 / 3;
+    align-self: center;
+    margin-top: 0.6rem;
+    font-size: 44px !important;
   }
 
-  .bank {
-    width: 62px;
-    height: 62px;
-    border-radius: 15px;
+  .side b {
+    align-self: end;
+    margin: 0;
   }
 
-  .bank svg {
-    width: 36px;
-    height: 36px;
+  .side > span:last-child {
+    grid-column: 2;
+  }
+
+  .side:last-child b {
+    grid-row: 1 / 3;
+    align-self: center;
   }
 
   .side strong {
-    font-size: 1.8rem;
+    grid-area: 1 / 3 / 3;
+    align-self: center;
+    font-size: 2.2rem;
+  }
+
+  .bank {
+    grid-row: 1 / 3;
+    width: 46px;
+    height: 46px;
+    border-radius: 11px;
+  }
+
+  .bank svg {
+    width: 30px;
+    height: 30px;
   }
 
   .road {
-    --note: 8.6rem;
-    grid-row: 2;
-    grid-column: 1 / -1;
-    height: 12.5rem;
-    margin-top: 1.4rem;
+    --high: 2.5rem;
+    grid-template: 100% / repeat(3, 1fr);
+    justify-items: center;
+    container-type: size;
+  }
+
+  .road > i {
+    width: 0;
+    height: 100%;
+    border-top: 0;
+    border-left: 3px dashed var(--soft);
+  }
+
+  .note,
+  .note[data-lane="1"],
+  .note[data-lane="2"] {
+    top: 0;
+    left: 0;
+    width: calc(33.33% - 6px);
+    height: var(--high);
+    margin: 0 3px;
+    border-width: 2px;
+    font-size: 0.86rem;
+    white-space: nowrap;
+    transform: translateY(calc(var(--at) * (100cqh - var(--high) - 12px) + 6px));
+  }
+
+  .note[data-lane="1"] {
+    left: 33.33%;
+  }
+
+  .note[data-lane="2"] {
+    left: 66.66%;
+  }
+
+  .timeout {
+    top: 20%;
+    left: 16.7%;
+    margin-left: -2.6rem;
+    width: 5.2rem;
+    padding-inline: 0;
+    font-size: 0.86rem;
+    text-align: center;
   }
 }

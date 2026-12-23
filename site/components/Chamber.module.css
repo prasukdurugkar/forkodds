@@ -11,12 +11,6 @@
   position: relative;
 }
 
-:global(.sun) .chamber {
-  --line-0: #d18c06;
-  --line-3: #ffffff;
-  --line-4: #ea6488;
-}
-
 :global(.night) .chamber,
 :global([data-theme="dark"]) .chamber {
   --line-0: #34435f;
@@ -47,26 +41,6 @@
 
 .frame[data-near] canvas:first-child {
   opacity: 0.25;
-}
-
-/* It stands on the line where all days begin. */
-.robot {
-  position: absolute;
-  bottom: calc(50% - 1px);
-  left: max(var(--edge), (100% - var(--wide)) / 2);
-  line-height: 0;
-}
-
-.robot::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  right: -26px;
-  width: 100vw;
-  height: 5px;
-  margin-top: -2px;
-  border-radius: 3px;
-  background: var(--mark);
 }
 
 .loss {
@@ -162,14 +136,6 @@
 }
 
 @media (max-width: 700px) {
-  .robot > span {
-    font-size: 56px !important;
-  }
-
-  .robot::after {
-    right: -14px;
-  }
-
   .loss::before {
     inset: 13px;
     border-width: 4px;

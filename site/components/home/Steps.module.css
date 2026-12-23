@@ -199,21 +199,83 @@
   }
 }
 
+/* On a phone they are three low bands: the number on the left, and what it counts beside it. */
 @media (max-width: 860px) {
   .steps {
     grid-template-columns: 1fr;
   }
 
-  .steps li {
+  .steps li,
+  .steps li:first-child,
+  .steps li:last-child {
+    grid-template: auto auto / 6.2rem minmax(0, 1fr);
+    align-items: start;
+    gap: 0.7rem 0.6rem;
     min-height: 0;
-    padding: 4.6rem var(--edge) 2.2rem;
+    padding: 1.5rem var(--edge) 1.6rem;
+  }
+
+  .steps li:has(.save) {
+    padding-top: 3.9rem;
+  }
+
+  .steps p {
+    display: contents;
+    font-size: 1.12rem;
+  }
+
+  .steps p span {
+    font-weight: 640;
+    line-height: 1.25;
+  }
+
+  .steps strong {
+    grid-area: 2 / 1;
+    margin: -0.35rem 0 0 -0.03em;
+    font-size: 5.6rem;
+  }
+
+  .steps p span:last-child {
+    grid-area: 1 / 2;
+  }
+
+  .tiles {
+    grid-area: 2 / 2;
+    align-content: start;
+    gap: 4px;
+  }
+
+  .steps [data-colour="sun"] .tiles {
+    grid-template-columns: repeat(3, 42px);
+  }
+
+  .steps [data-colour="pink"] .tiles {
+    grid-template-columns: repeat(auto-fill, 22px);
+  }
+
+  .steps [data-colour="blue"] .tiles {
+    grid-template-columns: repeat(auto-fill, 14px);
+    gap: 3px;
+  }
+
+  .save {
+    top: 0;
+    padding-block: 0.35rem;
+    border-radius: 0 0 var(--press) 0;
+    font-size: 0.92rem;
   }
 
   .steps li + li {
-    animation: none;
+    animation-name: down;
   }
 
   .sum > div {
     grid-template-columns: 1fr;
+  }
+}
+
+@keyframes down {
+  from {
+    transform: translateY(-100%);
   }
 }

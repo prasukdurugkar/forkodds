@@ -168,6 +168,26 @@
   --track-danger: 255 84 122;
 }
 
+/* Yellow, also when the rest of the page is dark. */
+:root .sun.bright {
+  color-scheme: light;
+  --page: #ffc53d;
+  --fork: #f7b01b;
+  --ink: #0f1522;
+  --soft: #3a3a26;
+  --line: #d99a14;
+  --accent: #0f1522;
+  --accent-hover: #05070b;
+  --on-accent: #ffffff;
+  --press-ground: #0f1522;
+  --press-hover: #273247;
+  --press-text: #ffffff;
+  --danger: #9b0a2f;
+  --tint: #ffd772;
+  --track: 15 21 34;
+  --track-danger: 196 10 56;
+}
+
 /* Something white on a field goes back to the normal inks. */
 :root .sky .paper,
 :root .night .paper,
@@ -389,6 +409,22 @@ img {
   margin-top: 1.1rem;
   color: var(--soft);
   font-size: clamp(1.06rem, 1.4vw, 1.25rem);
+}
+
+@media (max-width: 699px) {
+  .section {
+    padding-block: 3.4rem;
+  }
+
+  .title {
+    font-size: clamp(1.9rem, 9vw, 2.6rem);
+  }
+
+  .lead {
+    margin-top: 0.8rem;
+    font-size: 1.05rem;
+    line-height: 1.5;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

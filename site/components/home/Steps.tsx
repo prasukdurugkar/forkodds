@@ -31,7 +31,7 @@ export function Steps() {
               </span>
             )}
             <p>
-              1 in <strong>{odds}</strong> {text}
+              <span>1 in</span> <strong>{odds}</strong> <span>{text}</span>
             </p>
             <div className={styles.tiles} aria-hidden>
               {Array.from({ length: odds }, (_, tile) => (

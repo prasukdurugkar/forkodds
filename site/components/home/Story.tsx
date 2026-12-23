@@ -1,8 +1,8 @@
 "use client";
 
 import { BankIcon } from "@phosphor-icons/react";
-import { motion, useMotionValueEvent, useScroll, useTransform, type MotionValue } from "motion/react";
-import { useRef, useState } from "react";
+import { motion, useMotionValueEvent, useScroll, useTransform, type MotionStyle, type MotionValue } from "motion/react";
+import { useRef, useState, type CSSProperties } from "react";
 import { Fork, Rise } from "../Field";
 import { Robot } from "../Robot";
 import styles from "./Story.module.css";
@@ -58,7 +58,7 @@ export function Story() {
             </h2>
             <ol>
               {BEATS.map(({ title, text }, place) => (
-                <li key={title} data-now={place === beat || undefined} data-past={place < beat || undefined}>
+                <li key={title} style={{ "--place": place } as CSSProperties} data-now={place === beat || undefined} data-past={place < beat || undefined}>
                   <h3>{title}</h3>
                   <p>{text}</p>
                 </li>
@@ -111,10 +111,14 @@ interface NoteProps {
 }
 
 function Note({ at, lane, shown, slow, children }: NoteProps) {
-  // The road is the container, so 100cqw is its length. The note's own width is a variable of the style sheet.
-  const x = useTransform(at, (part) => `calc(${part} * (100cqw - var(--note)))`);
   return (
-    <motion.div className={styles.note} data-lane={lane} data-slow={slow || undefined} style={{ x, opacity: shown }}>
+    // The style sheet turns the part of the way into a place, across the screen or down on a phone.
+    <motion.div
+      className={styles.note}
+      data-lane={lane}
+      data-slow={slow || undefined}
+      style={{ "--at": at, opacity: shown } as MotionStyle}
+    >
       {children}
     </motion.div>
   );

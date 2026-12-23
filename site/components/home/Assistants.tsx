@@ -1,5 +1,6 @@
 "use client";
 
+import { OpenAiLogoIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import Link from "next/link";
 import { siClaude, siCursor, siGooglegemini } from "simple-icons";
@@ -37,10 +38,12 @@ export function Assistants() {
         <div className={styles.names} role="group" aria-label="Your assistant">
           {WAYS.map((each) => (
             <button key={each.name} type="button" aria-pressed={each === way} onClick={() => setWay(each)}>
-              {each.icon && (
+              {each.icon ? (
                 <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
                   <path d={each.icon} fill="currentColor" />
                 </svg>
+              ) : (
+                <OpenAiLogoIcon size={22} aria-hidden />
               )}
               {each.name}
             </button>

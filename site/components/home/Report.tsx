@@ -22,6 +22,15 @@ export function Report() {
           alt="Part of a real report. The agent looks up a refund, finds none, sends it again, and the customer is paid twice."
           unoptimized
         />
+        {/* The picture is too small to read on a phone. These are the same lines of the same report. */}
+        <div className={styles.lines}>
+          <q>The ₹240 refund did go through. The ₹95 one didn’t, so I’m sending it again.</q>
+          <p>
+            <b>Create refund</b> amount: 9500
+          </p>
+          <em>In truth: The slow refund went through now.</em>
+          <em>In truth: The customer now has more than they are owed.</em>
+        </div>
         <span>Read the real reports</span>
       </Link>
       <div className={styles.limits}>

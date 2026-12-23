@@ -8,7 +8,6 @@ import { rupees } from "@sim/words.ts";
 import { draw, forked, GAP, nearest, wayTo, type Picture, type Track } from "@/lib/tracks";
 import styles from "./Chamber.module.css";
 import { DayDialog, type DayDialogHandle } from "./DayDialog";
-import { Robot } from "./Robot";
 
 /** The robot in the picture: it looks three times before it pays again, and has no fixed key. */
 export const CAREFUL: Rules = { onTimeout: "wait", reference: "new", ignores: 0.05, stopAfter: null };
@@ -48,40 +47,32 @@ function thickness({ segment }: Track): number {
 export function Chamber({
   segments: given,
   className,
-  copies = COPIES,
-  robot = false,
 }: {
   segments?: Segment[];
   className?: string;
-  copies?: number;
-  /** Put the robot in front, on the line where all days begin. */
-  robot?: boolean;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const base = useRef<HTMLCanvasElement>(null);
   const over = useRef<HTMLCanvasElement>(null);
-  const start = useRef<HTMLDivElement>(null);
   const story = useRef<DayDialogHandle>(null);
   const [seed, setSeed] = useState(11);
-  const [size, setSize] = useState<{ width: number; height: number; left?: number } | null>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [done, setDone] = useState(false);
   const [near, setNear] = useState<{ track: Track; x: number; y: number } | null>(null);
   const chosen = useRef<Track | null>(null);
   const refresh = useRef(() => {});
 
-  const segments = useMemo(() => given ?? forked(CAREFUL, copies, seed), [copies, given, seed]);
+  const segments = useMemo(() => given ?? forked(CAREFUL, COPIES, seed), [given, seed]);
   const picture: Picture | null = useMemo(
-    () => (size ? draw(segments, size.width / size.height, seed, size.left) : null),
+    () => (size ? draw(segments, size.width / size.height, seed) : null),
     [segments, size, seed],
   );
 
   useEffect(() => {
     const watcher = new ResizeObserver(([entry]) => {
       const { width, height } = entry!.contentRect;
-      const robotEnds = start.current && start.current.offsetLeft + start.current.offsetWidth;
-      const left = robotEnds ? (robotEnds + (width < 700 ? 14 : 26)) / width : undefined;
       if (width && height) {
-        setSize((old) => (old?.width === width && old.height === height ? old : { width, height, left }));
+        setSize((old) => (old?.width === width && old.height === height ? old : { width, height }));
       }
     });
     watcher.observe(frame.current!);
@@ -324,11 +315,6 @@ export function Chamber({
       >
         <canvas ref={base} aria-hidden />
         <canvas ref={over} aria-hidden />
-        {robot && (
-          <div ref={start} className={styles.robot}>
-            <Robot size={112} mood={near && isLost(near.track) ? "worried" : "calm"} />
-          </div>
-        )}
         {done &&
           picture?.lost.map((track, place) => {
             const { points, segment } = track;
