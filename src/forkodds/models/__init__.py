@@ -31,13 +31,10 @@ def connect(
     if name == PRETEND:
         yield refund_robot(Rules("retry", "same", ignores=0.05))
         return
-    try:
-        import anthropic
+    import anthropic
 
-        from forkodds.models.chat import ChatModel
-        from forkodds.models.claude import PRICES, ClaudeModel, Effort
-    except ImportError:
-        raise CannotConnect('Testing a real AI needs more parts: pip install "forkodds[llm]"') from None
+    from forkodds.models.chat import ChatModel
+    from forkodds.models.claude import PRICES, ClaudeModel, Effort
 
     if url:
         with ChatModel(url, name, temperature, os.environ.get(SERVER_KEY)) as chat:

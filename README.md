@@ -17,7 +17,7 @@ You need Python 3.11 or newer:
 ```
 python -m venv .venv
 .venv\Scripts\activate          # on macOS and Linux: source .venv/bin/activate
-pip install "forkodds[llm,team]"
+pip install forkodds
 forkodds test refunds --ai pretend
 ```
 

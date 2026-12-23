@@ -52,12 +52,7 @@ def _ask(
     body: Any = None,
     params: Mapping[str, str] | None = None,
 ) -> Any:
-    try:
-        import httpx
-    except ImportError:
-        raise WorldError(
-            'The team dashboard needs more parts: pip install "forkodds[llm]"'
-        ) from None
+    import httpx
 
     token = os.environ.get(TOKEN)
     if not token:

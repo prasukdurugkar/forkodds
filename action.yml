@@ -34,7 +34,7 @@ runs:
         SOURCE: ${{ github.action_path }}
       run: |
         python -m venv "$RUNNER_TEMP/forkodds"
-        "$RUNNER_TEMP/forkodds/bin/pip" install --quiet "$SOURCE[llm]"
+        "$RUNNER_TEMP/forkodds/bin/pip" install --quiet "$SOURCE"
     - name: Test the agent
       shell: bash
       env:

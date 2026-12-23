@@ -7,7 +7,7 @@ One place where everyone sees how safe each agent is, how that changed, and what
 On your own computer:
 
 ```
-pip install "forkodds[team]"
+pip install forkodds
 forkodds team
 ```
 

@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from forkodds.agent import AgentProcess, Model
 from forkodds.files import load_agent, load_function, load_world
-from forkodds.models import CannotConnect, connect
+from forkodds.models import connect
 from forkodds.models.chat import FunctionModel
 from forkodds.scenario import ScenarioWorld, read_scenario
 from forkodds.settings import Section, read_toml
@@ -257,21 +257,17 @@ def open_agent(project: Project, instructions: str | None = None) -> Iterator[Ag
             "Your agent has its own instructions, so ForkOdds can't replace them. Change them "
             "where your agent keeps them."
         )
-    try:
-        from forkodds.gateway import Gateway
-        from forkodds.live import (
-            CommandAgent,
-            FunctionAgent,
-            HttpUpstream,
-            Launcher,
-            LiveProcess,
-            Prices,
-            WebhookAgent,
-        )
-    except ImportError:
-        raise CannotConnect(
-            'Testing an agent needs more parts: pip install "forkodds[llm]"'
-        ) from None
+    from forkodds.gateway import Gateway
+    from forkodds.live import (
+        CommandAgent,
+        FunctionAgent,
+        HttpUpstream,
+        Launcher,
+        LiveProcess,
+        Prices,
+        WebhookAgent,
+    )
+
     launcher: Launcher
     if agent.kind == "start":
         split = shlex.split(agent.target, posix=os.name != "nt")

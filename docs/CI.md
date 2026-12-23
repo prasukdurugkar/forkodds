@@ -78,7 +78,7 @@ GitHub doesn't give secrets to pull requests from forks, so the test can't run f
 ## Other build systems
 
 ```
-pip install "forkodds[llm]"
+pip install forkodds
 forkodds test --junit results.xml --markdown summary.md
 ```
 

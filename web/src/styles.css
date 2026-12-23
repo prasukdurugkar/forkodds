@@ -44,6 +44,9 @@ ol { padding: 0; list-style: none; }
   letter-spacing: -0.018em;
   text-wrap: balance;
 }
+.install { display: grid; gap: 0.4rem; margin-top: 0.5rem; }
+.install .command { align-items: center; }
+.install .command code { font-size: 1.2rem; font-weight: 600; }
 .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin-top: 0.5rem; }
 .brief { display: grid; gap: 0.65rem; max-width: 60ch; }
 

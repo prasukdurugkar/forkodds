@@ -37,6 +37,7 @@ jobs:
           python-version: "3.13"
       - run: pip install .
       - run: forkodds test refunds --ai pretend
+      - run: python -c "import forkodds.live, forkodds.models.claude, forkodds.team.server"
 
   web:
     runs-on: ubuntu-latest

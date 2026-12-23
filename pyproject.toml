@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "forkodds"
-version = "0.1.0"
+version = "0.1.1"
 description = "Crash tests for AI agents: how often does yours make a rare, costly mistake?"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Software Development :: Testing",
     "Typing :: Typed",
 ]
-dependencies = ["httpx>=0.28", "numpy>=2.0", "scipy>=1.14"]
+dependencies = ["anthropic>=2.25", "httpx>=0.28", "numpy>=2.0", "scipy>=1.14", "starlette>=0.45", "uvicorn>=0.34"]
 
 [project.urls]
 Homepage = "https://forkodds.netlify.app"
@@ -29,9 +29,10 @@ Source = "https://github.com/prasukdurugkar/forkodds"
 Changes = "https://github.com/prasukdurugkar/forkodds/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-llm = ["anthropic>=2.25"]
-team = ["starlette>=0.45", "uvicorn>=0.34"]
-dev = ["anthropic>=2.25", "hypothesis>=6.100", "mypy>=1.13", "openai>=3.0", "pytest>=8.3", "ruff>=0.8", "scipy-stubs", "starlette>=0.45", "uvicorn>=0.34"]
+# Everything is in the plain install now. These keep the commands for 0.1.0 working.
+llm = []
+team = []
+dev = ["hypothesis>=6.100", "mypy>=1.13", "openai>=3.0", "pytest>=8.3", "ruff>=0.8", "scipy-stubs"]
 
 [project.scripts]
 forkodds = "forkodds.cli:main"

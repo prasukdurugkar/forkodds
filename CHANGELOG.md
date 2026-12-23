@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.1
+
+- `pip install forkodds` is all you need. It now includes testing with a real AI and the team dashboard.
+
 ## 0.1.0
 
 The first version.

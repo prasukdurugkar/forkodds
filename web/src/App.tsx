@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CODE } from "./code.ts";
+import { CODE, INSTALL, PACKAGE } from "./code.ts";
+import { Command } from "./Command.tsx";
 import { DayStory } from "./DayStory.tsx";
 import type { Day, Rules } from "./desk.ts";
 import { Findings } from "./Findings.tsx";
@@ -34,7 +35,8 @@ export function App() {
           <a href="#your-product">Use it on your agent</a>
           <a href="#robot">Try it here</a>
           <a href="#real-ai">Test a real AI</a>
-          <a href={CODE}>Code on GitHub</a>
+          <a href={PACKAGE}>PyPI</a>
+          <a href={CODE}>GitHub</a>
         </nav>
         <h1>Your AI can pay refunds. How often will it pay twice?</h1>
         <div className="brief">
@@ -46,6 +48,12 @@ export function App() {
           <p>
             It is for teams whose AI can send money, change orders, cancel bookings or delete things.
           </p>
+          <div className="install">
+            <Command>{INSTALL}</Command>
+            <p className="note">
+              Free and open source, for Python 3.11 or newer. <a href={PACKAGE}>See it on PyPI</a>
+            </p>
+          </div>
           <p className="ways">
             <a className="button" href="#your-product">Use it on your agent</a>
             <a href="#robot">Try it here first</a>

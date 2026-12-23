@@ -16,7 +16,7 @@ WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src src
 COPY --from=page /app/src/forkodds/page src/forkodds/page
-RUN pip install --no-cache-dir ".[team]" \
+RUN pip install --no-cache-dir . \
     && useradd --create-home --uid 1000 forkodds \
     && install -d -o forkodds /data
 USER forkodds
