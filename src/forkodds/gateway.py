@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Literal, Protocol
 from urllib.parse import parse_qsl, unquote, urlsplit
 
+from forkodds import mcp
 from forkodds.guard.companies import Answer
 from forkodds.world import Tool
 
@@ -337,34 +338,16 @@ class _Handler(BaseHTTPRequestHandler):
         if not isinstance(body, Mapping) or "id" not in body:
             self._start(202, "text/plain", b"")  # A notification needs no answer.
             return
-        asked, given = body.get("method"), body.get("params") or {}
-        result: dict[str, Any]
-        if asked == "initialize":
-            result = {
-                "protocolVersion": given.get("protocolVersion", "2025-06-18"),
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "forkodds", "version": "1"},
-            }
-        elif asked == "ping":
-            result = {}
-        elif asked == "tools/list":
-            result = {
-                "tools": [
-                    {"name": t.name, "description": t.description, "inputSchema": t.schema}
-                    for t in session.tools.values()
-                ]
-            }
-        elif asked == "tools/call":
-            answer = session.ask(ToolRequest(str(given.get("name")), given.get("arguments") or {}))
-            result = {
-                "content": [{"type": "text", "text": answer.output}],
-                "isError": bool(answer.outcome),
-            }
-        else:
-            problem = {"code": -32601, "message": f"ForkOdds doesn't support {asked}"}
-            self._json({"jsonrpc": "2.0", "id": body["id"], "error": problem})
-            return
-        self._json({"jsonrpc": "2.0", "id": body["id"], "result": result})
+
+        def call(name: str, given: Mapping[str, Any], _: mcp.Asked) -> tuple[str, bool]:
+            answer = session.ask(ToolRequest(name, given))
+            return answer.output, bool(answer.outcome)
+
+        tools = [
+            {"name": t.name, "description": t.description, "inputSchema": t.schema}
+            for t in session.tools.values()
+        ]
+        self._json(mcp.Protocol(tools, call).answer(body))
 
     def _json(
         self, value: Any, status: int = 200, headers: Mapping[str, str] | None = None

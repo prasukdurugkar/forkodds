@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -289,14 +290,30 @@ def test_a_silent_webhook_gets_fitting_advice(gateway: Gateway) -> None:
 
 
 def test_the_agent_gets_the_python_of_the_active_environment(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    import os
     import shutil
     import sys
 
     for name in ("FORKODDS_PYTHON", "VIRTUAL_ENV", "CONDA_PREFIX"):
         monkeypatch.delenv(name, raising=False)
     assert find_python() == sys.executable
+    agent = tmp_path / "project" / "agents"
+    agent.mkdir(parents=True)
+    for place in (tmp_path, tmp_path / "project"):
+        python = place / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        python.parent.mkdir(parents=True)
+        python.touch()
+    assert find_python(agent) == str(python), "the project's own, even when it isn't activated"
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "project")
+    assert find_python(agent) == sys.executable, "what is in the home folder isn't the project's"
+    monkeypatch.undo()
+    for name in ("FORKODDS_PYTHON", "VIRTUAL_ENV", "CONDA_PREFIX"):
+        monkeypatch.delenv(name, raising=False)
+    python.unlink()
+    (tmp_path / "project" / ".git").mkdir()
+    assert find_python(agent) == sys.executable, "what is around the project is not the project's"
     monkeypatch.setattr(shutil, "which", lambda name: f"/active/{name}")
     monkeypatch.setenv("VIRTUAL_ENV", "/active")
     assert find_python() == "/active/python"

@@ -35,17 +35,18 @@ from forkodds.myagent import Found, look, make_example, save_settings
 from forkodds.project import (
     DEFAULT_DOLLARS,
     SETTINGS,
+    STRESS,
     Project,
     TestSettings,
     open_agent,
     read_project,
+    under_stress,
 )
 from forkodds.report import headline, summary, write
 from forkodds.study import Plan, Progress, Report, study
 from forkodds.words import money
 from forkodds.world import World, WorldError
 from forkodds.worlds import PAYMENTS, READY_MADE
-from forkodds.worlds.payments import PaymentCompany
 
 AGENT_TEST = "/api/agent/test"
 AI_KEYS = (CLAUDE_KEY, SERVER_KEY, "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
@@ -65,11 +66,6 @@ AGENT_SIZES = {
 """Smaller, because each run starts the whole agent."""
 AGAIN = 5
 """How often each mistake of the last test is played again."""
-HARD = 0.25
-HARD_REMARK = (
-    "This was a stress test: 1 in 4 refund calls got no answer, and each of those refunds went "
-    "through late. Real life is kinder, so the real odds are lower."
-)
 MOST_TOKENS = 1_000_000
 """For an AI whose price isn't known."""
 MAX_INSTRUCTIONS = 4_000
@@ -214,7 +210,7 @@ class Tester:
         plan = AGENT_SIZES[asked.size]
         project = replace(project, test=_limited(project, left))
         if asked.hard:
-            project = replace(project, make_world=_make_hard(project.make_world))
+            project = replace(project, make_world=under_stress(project.make_world))
         key = (found.folder, asked.size, asked.hard)
         before = self._before.get(key)
         with open_agent(project) as process:
@@ -237,8 +233,9 @@ class Tester:
                 report = study(process, plan, project.test.seed, project.workers, listen)
                 report.rechecks = rechecks
                 report.runs_a_day = project.test.runs_a_day
-                if asked.hard:
-                    report.remarks.append(HARD_REMARK)
+                report.stress = asked.hard
+                if report.stress:
+                    report.remarks.append(STRESS)
                 shown = self._keep(report, "my-agent")
                 failures = _failures(report) or (before[1] if before else [])
                 shown["rechecks"] = [asdict(r) | {"verdict": r.verdict} for r in rechecks]
@@ -301,14 +298,6 @@ def _limited(project: Project, dollars: float) -> TestSettings:
     if agent.kind == "ai" and (agent.target == PRETEND or ".py" in agent.target):
         return replace(test, max_dollars=None, max_tokens=None)
     return replace(test, max_dollars=None, max_tokens=test.max_tokens or MOST_TOKENS)
-
-
-def _make_hard(make_world: Callable[[], World]) -> Callable[[], World]:
-    world = make_world()
-    if not isinstance(world, PaymentCompany):
-        raise WorldError("Only agents that use Stripe or Razorpay can be tested with bad luck.")
-    shop = replace(world.shop, no_answer=HARD, after_no_answer={"done": 0, "late": 1, "lost": 0})
-    return partial(type(world), shop)
 
 
 def _failures(report: Report) -> list[SavedFailure]:

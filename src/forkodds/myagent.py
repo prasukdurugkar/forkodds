@@ -349,21 +349,22 @@ def _setup(
 
 def _missing(file: Path | None, start: str) -> Iterator[Problem]:
     if file and file.suffix == ".py" and (missing := _not_installed(file, start)):
+        names = " ".join(PACKAGES.get(name, name) for name in missing)
         yield Problem(
             f"Not installed: {', '.join(missing)}",
             "Your agent needs this, in the same Python that starts it.",
-            f"{_pip(start)} install {' '.join(PACKAGES.get(name, name) for name in missing)}",
+            f"{_pip(start, file.parent)} install {names}",
         )
 
 
-def _python(start: str) -> str:
+def _python(start: str, folder: Path) -> str:
     first = start.split()[0] if start.split() else ""
-    return find_python() if first in ("python", "python3", "py") else first
+    return find_python(folder) if first in ("python", "python3", "py") else first
 
 
-def _pip(start: str) -> str:
+def _pip(start: str, folder: Path) -> str:
     """The pip of the Python that starts the agent, which may not be the one in the terminal."""
-    python, usual = _python(start), shutil.which("python")
+    python, usual = _python(start, folder), shutil.which("python")
     if usual and Path(usual).resolve() == Path(python).resolve():
         return "python -m pip"
     return f'{"& " if os.name == "nt" else ""}"{python}" -m pip'
@@ -389,7 +390,10 @@ def _not_installed(file: Path, start: str) -> list[str]:
     )
     try:
         answer = subprocess.run(
-            [_python(start), "-I", "-c", ask, *used], capture_output=True, text=True, timeout=20
+            [_python(start, file.parent), "-I", "-c", ask, *used],
+            capture_output=True,
+            text=True,
+            timeout=20,
         )
         return [str(name) for name in json.loads(answer.stdout)]
     except (OSError, ValueError, subprocess.TimeoutExpired):

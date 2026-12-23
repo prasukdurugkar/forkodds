@@ -32,6 +32,13 @@ DEFAULT_DOLLARS = 1.0
 SHORTEST_ANSWER = 8
 
 
+NO_ANSWER = 0.25
+STRESS = (
+    "This was a stress test: 1 in 4 of the calls that change something got no answer, and all of "
+    "those went through late. Real life is kinder, so the real odds are lower."
+)
+
+
 @dataclass(frozen=True)
 class TestSettings:
     """How hard to test. Each has a command line option with the same name."""
@@ -128,6 +135,18 @@ class Project:
         ):
             return min(max(4, os.cpu_count() or 4), 12)
         return 4
+
+
+def under_stress(make_world: Callable[[], World]) -> Callable[[], World]:
+    """The same job on much worse days, so that a few runs already show how the agent copes."""
+    world = make_world()
+    if not isinstance(world, PaymentCompany):
+        raise WorldError("Only the ready-made payment, order and booking jobs have a stress test.")
+    late = {"done": 0, "late": 1, "lost": 0}
+    shop = replace(world.shop, no_answer=NO_ANSWER, after_no_answer=late)
+    if isinstance(make_world, partial):
+        return partial(make_world.func, shop, *make_world.args[1:])
+    return partial(type(world), shop)
 
 
 def read_project(file: Path) -> Project:

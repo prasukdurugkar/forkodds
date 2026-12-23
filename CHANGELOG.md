@@ -1,5 +1,12 @@
 # Changes
 
+## Next
+
+- New: `forkodds mcp` lets AI assistants use ForkOdds by themselves: Claude Code, Codex, Gemini CLI and others that speak MCP. They find your agent, set up a test, run it, and get the cause with the code that fixes it. They stay in your project's folder and below a spending limit. [How to connect](docs/MCP.md)
+- New: `forkodds test --stress` makes 1 in 4 calls time out, so that a few runs show how your agent copes. The page had this already.
+- Without an active environment, your agent is started with the Python in your project's `.venv`.
+- The result of a stress test no longer says how often a day it would happen. Real days are kinder.
+
 ## 0.5.0
 
 - New: the guard also stands in front of payouts through RazorpayX: `company = "razorpay-payouts"`. The same invoice is never paid twice, one person isn't paid once by bank and once by UPI, and next week's pay goes out without a question. Try it with `forkodds guard --demo razorpay-payouts`.

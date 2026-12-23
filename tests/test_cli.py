@@ -11,6 +11,7 @@ from forkodds import cli
 from forkodds.agent import AgentProcess, Call
 from forkodds.files import load_world
 from forkodds.models.scripted import Decide, Done, ScriptedModel
+from forkodds.report import summary
 from forkodds.study import Plan, Report, study
 from forkodds.world import WorldError
 
@@ -206,3 +207,27 @@ def test_a_command_starts_without_the_slow_libraries() -> None:
     code = f"import sys, forkodds.cli, forkodds.team.server; print({slow})"
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert done.stdout.strip() == "set()"
+
+
+@pytest.mark.parametrize("support", ["", "[support]\n"])
+def test_a_stress_test_shows_mistakes_in_a_few_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, support: str
+) -> None:
+    file, page = tmp_path / "forkodds.toml", tmp_path / "r.html"
+    file.write_text(f'[job]\nworld = "stripe"\n{support}', encoding="utf-8")
+    few = ("--ai", "pretend", "--runs", "20", "--repeats", "0", "--report", str(page))
+    seen = []
+    for more in ((), ("--stress",)):
+        run(monkeypatch, "test", str(file), *few, *more)
+        seen.append(Report.from_dict(json.loads(page.with_suffix(".json").read_text("utf-8"))))
+    plain, stressed = seen
+    assert stressed.odds > plain.odds
+    assert any("stress test" in remark for remark in stressed.remarks)
+    assert not any("stress test" in remark for remark in plain.remarks)
+    assert stressed.world == plain.world
+    assert "under stress" in summary(stressed)
+    assert "a day" not in summary(stressed)
+
+
+def test_only_ready_made_jobs_have_a_stress_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert run(monkeypatch, "test", "refunds", "--ai", "pretend", "--stress") == cli.MISTAKE

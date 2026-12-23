@@ -194,6 +194,8 @@ class Report:
     spent: float = 0
     seconds: float = 0
     remarks: list[str] = field(default_factory=list)
+    stress: bool = False
+    """Tested on much worse days than real ones, so the odds say nothing about a real day."""
     setup: str = ""
     """Changes whenever the world does. Two tests with the same setup can be compared."""
     runs_a_day: int = 100

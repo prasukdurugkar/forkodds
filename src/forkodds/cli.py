@@ -24,11 +24,13 @@ from forkodds.myagent import READY_AGENTS, make_example
 from forkodds.project import (
     DEFAULT_AI,
     SETTINGS,
+    STRESS,
     AgentSettings,
     Project,
     TestSettings,
     open_agent,
     read_project,
+    under_stress,
 )
 from forkodds.report import headline, summary, verdict, what_went_wrong, write
 from forkodds.settings import read_odds, read_toml
@@ -141,6 +143,12 @@ def _parser() -> argparse.ArgumentParser:
         "the agent got worse",
     )
     test.add_argument(
+        "--stress",
+        action="store_true",
+        help="make 1 in 4 calls time out, so that a few runs show how your agent copes. The odds "
+        "are then higher than in real life",
+    )
+    test.add_argument(
         "--without-guard", action="store_true", help="leave the [guard] part of the settings out"
     )
     test.add_argument("--send", action="store_true", help="send the result to the team dashboard")
@@ -210,6 +218,16 @@ def _parser() -> argparse.ArgumentParser:
     team.add_argument("--new-link", metavar="EMAIL", help="a link to choose a new password")
     team.set_defaults(run=_team)
 
+    mcp = commands.add_parser("mcp", help="let an AI assistant such as Claude or Codex run tests")
+    mcp.add_argument("--folder", type=Path, help="the project (the folder it is started in)")
+    mcp.add_argument(
+        "--max-dollars",
+        type=_amount,
+        default=5.0,
+        help="what all tests of one session may cost together (5)",
+    )
+    mcp.set_defaults(run=_mcp)
+
     validate = commands.add_parser("validate", help="check the method against exact answers")
     validate.add_argument("--repeats", type=int, default=400)
     validate.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
@@ -233,6 +251,16 @@ def _amount(text: str) -> float:
     if not value > 0:
         raise argparse.ArgumentTypeError("The spending limit must be above 0.")
     return value
+
+
+def _mcp(arguments: argparse.Namespace) -> int:
+    from forkodds.assistant import how_to_connect, serve
+
+    if sys.stdin.isatty():
+        print(how_to_connect())
+        return 0
+    serve(arguments.folder, arguments.max_dollars)
+    return 0
 
 
 # Setting up.
@@ -389,6 +417,8 @@ def _project(arguments: argparse.Namespace) -> Project:
     changes = {
         key: given[key] for key in ("url", "effort", "temperature") if given[key] is not None
     }
+    if given.get("stress"):
+        project = replace(project, make_world=under_stress(project.make_world))
     guard = None if given.get("without_guard") or agent.kind == "ai" else project.guard
     return replace(project, agent=replace(agent, **changes), test=test, guard=guard)
 
@@ -450,6 +480,9 @@ def _test(arguments: argparse.Namespace) -> int:
             "the rules in your settings. These odds are only right if it does in real life too. "
             "Without it: forkodds test --without-guard"
         )
+    report.stress = arguments.stress
+    if report.stress:
+        report.remarks.append(STRESS)
     if not_compared:
         report.remarks.append(not_compared)
     if not limited:

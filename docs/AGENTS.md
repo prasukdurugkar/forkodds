@@ -110,7 +110,7 @@ What we tried: the three examples with real Claude Haiku 5.5, the OpenAI one thr
 
 On standard input, and in `FORKODDS_TASK`. A run ends when the program ends. If it ends with an error code, the run counts as a crash. Nobody knows how a crashed run would have ended, so the range allows for a disaster in it. If the agent does no work in most runs, you get no verdict, and exit code 3.
 
-`python` in `start` is the Python of your active environment, or else the one that runs ForkOdds. If your agent's packages are somewhere else, write the full path, or set `FORKODDS_PYTHON`.
+`python` in `start` is the Python of your active environment, or else the one in your project's `.venv`, or else the one that runs ForkOdds. If your agent's packages are somewhere else, write the full path, or set `FORKODDS_PYTHON`.
 
 ### How your agent calls its tools
 

@@ -4,6 +4,7 @@ import { Command } from "./Command.tsx";
 import { DayStory } from "./DayStory.tsx";
 import type { Day, Rules } from "./desk.ts";
 import { Findings } from "./Findings.tsx";
+import { Assistant } from "./Assistant.tsx";
 import { MyAgent } from "./MyAgent.tsx";
 import { Plate } from "./Plate.tsx";
 import { RealAI } from "./RealAI.tsx";
@@ -64,6 +65,7 @@ export function App() {
       </header>
 
       <MyAgent />
+      <Assistant />
       <Findings />
       <YourProduct />
 

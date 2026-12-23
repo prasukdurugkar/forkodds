@@ -42,6 +42,12 @@ forkodds test --ai pretend        # free, no key
 
 Then point your real agent at it. If it uses Stripe's or Razorpay's own Python library, you only change the address. [How to do it, and what the pretend ones do](https://github.com/prasukdurugkar/forkodds/blob/main/docs/PAYMENTS.md)
 
+Or let your assistant do it. Connect ForkOdds to Claude Code, Codex, Gemini CLI or any other that speaks MCP, and ask: "Crash-test my agent with ForkOdds, and fix what it finds." [How to connect it](https://github.com/prasukdurugkar/forkodds/blob/main/docs/MCP.md)
+
+```
+claude mcp add forkodds -- forkodds mcp        # or: codex mcp add forkodds -- forkodds mcp
+```
+
 More that is ready to use:
 
 | Your agent | Start with |

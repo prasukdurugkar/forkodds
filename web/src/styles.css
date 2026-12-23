@@ -209,6 +209,7 @@ progress { width: min(100%, 26rem); height: 0.8rem; margin-top: 0.75rem; accent-
 .steps-list { display: grid; gap: 2.25rem; counter-reset: step; }
 .steps-list > li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0.75rem 3rem; align-items: start; counter-increment: step; }
 .steps-list h3 { font-size: 1.2rem; }
+.steps-list h4 { margin: 0.9rem 0 0.35rem; font-size: 1rem; }
 .steps-list h3::before { content: counter(step) ". "; }
 .steps-list p { max-width: 56ch; margin-top: 0.35rem; }
 .shot { display: block; width: 100%; height: auto; }

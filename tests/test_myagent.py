@@ -140,7 +140,7 @@ def test_what_is_missing_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert "find the program" in titles(tmp_path, start="python nothing.py")[0]
     monkeypatch.setattr("forkodds.myagent._not_installed", lambda code, start: ["stripe"])
     other = str(tmp_path / "other" / "python")
-    monkeypatch.setattr("forkodds.myagent.find_python", lambda: other)
+    monkeypatch.setattr("forkodds.myagent.find_python", lambda folder: other)
     assert look(tmp_path).problems[0].code.endswith(f'"{other}" -m pip install stripe')
     monkeypatch.setattr("forkodds.myagent.shutil.which", lambda name: other)
     assert look(tmp_path).problems[0].code == "python -m pip install stripe"

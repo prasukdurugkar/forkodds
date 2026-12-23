@@ -64,6 +64,8 @@ def summary(report: Report) -> str:
             "That doesn't prove it's impossible, only that it's rare."
         )
     sure = f"The true number is very likely {between(report.range.low, report.range.high)}."
+    if report.stress:
+        return f"{disaster} {sure} That is under stress, and not how often it happens in real life."
     soon = how_soon(report.odds, report.runs_a_day)
     return f"{disaster} {sure} At {report.runs_a_day:,} runs a day, that's {soon}."
 

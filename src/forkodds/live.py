@@ -151,7 +151,7 @@ class CommandAgent:
             environment[name] = fill(value, connection)
         command = [fill(part, connection) for part in self._command]
         if command[0] == "python":
-            command[0] = find_python()
+            command[0] = find_python(self._folder)
         errors = tempfile.TemporaryFile()  # noqa: SIM115 (closed by the thread below)
         try:
             program = subprocess.Popen(
@@ -166,7 +166,7 @@ class CommandAgent:
         except OSError as problem:
             errors.close()
             raise WorldError(f"Your agent could not be started: {problem}") from None
-        session.on_close = lambda: _stop_program(program)
+        session.on_close = lambda: stop_program(program)
 
         def follow() -> None:
             with errors:
@@ -189,19 +189,31 @@ class CommandAgent:
         threading.Thread(target=follow, daemon=True).start()
 
 
-def find_python() -> str:
+def find_python(folder: Path | None = None) -> str:
     """The Python that has the agent's packages.
 
-    That is the one of the active environment, or else the one that runs ForkOdds.
+    That is the one of the active environment. Without one, it is the one in the project's own
+    .venv, because an assistant or an editor starts us without activating it. Or else it is the
+    one that runs ForkOdds.
     """
     if chosen := os.environ.get("FORKODDS_PYTHON"):
         return chosen
     if os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"):
         return shutil.which("python") or sys.executable
+    inside = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    folder = folder.resolve() if folder else None
+    for place in (folder, *folder.parents) if folder else ():
+        if place == Path.home():
+            break
+        for name in (".venv", "venv"):
+            if (place / name / inside).is_file():
+                return str(place / name / inside)
+        if (place / ".git").exists():
+            break
     return sys.executable
 
 
-def _stop_program(program: "subprocess.Popen[bytes]") -> None:
+def stop_program(program: "subprocess.Popen[bytes]") -> None:
     """Stop the agent and anything it started."""
     if program.poll() is not None:
         return
