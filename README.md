@@ -6,7 +6,7 @@ An AI agent that pays refunds can pass a hundred tests and still pay a customer 
 
 It is for teams whose AI can send money, change orders, cancel bookings or delete things.
 
-![Part of a report: four steps that lost ₹10,000](docs/report.jpg)
+![Part of a report: four steps that lost ₹10,000](https://raw.githubusercontent.com/prasukdurugkar/forkodds/main/docs/report.jpg)
 
 **[Try it in your browser](https://forkodds.netlify.app)**: build a refund robot, then watch how it loses money.
 
@@ -35,9 +35,9 @@ The test takes about 10 seconds and writes a report you can open in a browser. T
 forkodds init --tools tools.json
 ```
 
-This reads the tool list you already have (OpenAI, Anthropic, MCP or OpenAPI) and writes `forkodds.toml`. Correct it: say which tools act, what each action may cost, and what the right outcome is for a few example cases. No code. Without `--tools` you get a working example to start from. [All settings](docs/SETTINGS.md)
+This reads the tool list you already have (OpenAI, Anthropic, MCP or OpenAPI) and writes `forkodds.toml`. Correct it: say which tools act, what each action may cost, and what the right outcome is for a few example cases. No code. Without `--tools` you get a working example to start from. [All settings](https://github.com/prasukdurugkar/forkodds/blob/main/docs/SETTINGS.md)
 
-**2. Connect your agent.** ForkOdds can run your prompt with a model, call your Python function, or start your whole agent as it is, in any language. It stands between the agent and the world, and stops the test if a tool call goes somewhere else. [How to connect](docs/AGENTS.md)
+**2. Connect your agent.** ForkOdds can run your prompt with a model, call your Python function, or start your whole agent as it is, in any language. It stands between the agent and the world, and stops the test if a tool call goes somewhere else. [How to connect](https://github.com/prasukdurugkar/forkodds/blob/main/docs/AGENTS.md)
 
 **3. Use your real failure rates.**
 
@@ -64,9 +64,9 @@ forkodds save forkodds-reports/my-report.json
 forkodds test --compare-with main --at-most 1/1000
 ```
 
-Saved disasters are played again on every test. The build fails if one comes back, if the agent got clearly worse, or if the odds are over your limit. [GitHub and other build systems](docs/CI.md)
+Saved disasters are played again on every test. The build fails if one comes back, if the agent got clearly worse, or if the odds are over your limit. [GitHub and other build systems](https://github.com/prasukdurugkar/forkodds/blob/main/docs/CI.md)
 
-**6. Share it.** `forkodds team` starts a dashboard for everyone, on your own server. [Set it up](docs/TEAM.md)
+**6. Share it.** `forkodds team` starts a dashboard for everyone, on your own server. [Set it up](https://github.com/prasukdurugkar/forkodds/blob/main/docs/TEAM.md)
 
 ### Your Claude key
 
@@ -84,7 +84,7 @@ read -rs FORKODDS_CLAUDE_KEY && export FORKODDS_CLAUDE_KEY
 
 ### When a settings file isn't enough
 
-`forkodds new my_world.py` writes a pretend system in Python that already works. Change it to match yours, and set `[job] world = "my_world.py"`. [`examples/bookings.py`](examples/bookings.py) is a short one.
+`forkodds new my_world.py` writes a pretend system in Python that already works. Change it to match yours, and set `[job] world = "my_world.py"`. [`examples/bookings.py`](https://github.com/prasukdurugkar/forkodds/blob/main/examples/bookings.py) is a short one.
 
 ## What it found in real Claude
 
@@ -106,7 +106,7 @@ The bank fails far more often than a real one, to study what happens when it doe
 
 ### A whole Claude agent, unchanged
 
-This test used failures as rare as you might set them for a real shop. This is [`examples/claude_agent`](examples/claude_agent): refunds for a grocery shop, where 2.5% of refund calls fail. Those rates are made up, not taken from a real company.
+This test used failures as rare as you might set them for a real shop. This is [`examples/claude_agent`](https://github.com/prasukdurugkar/forkodds/tree/main/examples/claude_agent): refunds for a grocery shop, where 2.5% of refund calls fail. Those rates are made up, not taken from a real company.
 
 | | Runs | Lost any money | Lost ₹1,000 |
 |---|---|---|---|
@@ -119,7 +119,7 @@ The test cost $2.89 and took 67 minutes. In each of the three disasters that the
 
 - They describe the pretend world you wrote. If a real failure isn't in it, ForkOdds can't find it.
 - With no disaster seen, you get an upper limit, never a promise of zero.
-- The range is meant to hold the true answer 95% of the time. In 480 complete tests of the default size, on scripted agents with known odds, it did so 456 times (95%). [How this was measured](docs/METHOD.md#error-ranges)
+- The range is meant to hold the true answer 95% of the time. In 480 complete tests of the default size, on scripted agents with known odds, it did so 456 times (95%). [How this was measured](https://github.com/prasukdurugkar/forkodds/blob/main/docs/METHOD.md#error-ranges)
 - A pass relies on `at_risk` seeing the main ways to fail. If ordinary runs end in disaster much more often than the forks suggest, the report says so and its range covers both.
 - If an error or the spending limit cuts runs short, the report says so. The range then allows for each of those runs having been a disaster.
 - A mistake in your own world stops the test and names the line. It never counts as a pass.
@@ -145,7 +145,7 @@ Reproduce the table in about three minutes with `forkodds validate`.
 
 ## How it works
 
-[docs/METHOD.md](docs/METHOD.md) explains the method and why it is unbiased. [docs/PRODUCT.md](docs/PRODUCT.md) says who it is for, and [docs/PLAN.md](docs/PLAN.md) is the original design plan.
+[docs/METHOD.md](https://github.com/prasukdurugkar/forkodds/blob/main/docs/METHOD.md) explains the method and why it is unbiased. [docs/PRODUCT.md](https://github.com/prasukdurugkar/forkodds/blob/main/docs/PRODUCT.md) says who it is for, and [docs/PLAN.md](https://github.com/prasukdurugkar/forkodds/blob/main/docs/PLAN.md) is the original design plan.
 
 Splitting comes from 1950s particle physics. Others have applied it to language model text ([Weighted Ensemble Sampling](https://arxiv.org/abs/2610.19202)) or forked agent environments to find failures ([DIVERT](https://arxiv.org/abs/2604.21480)). ForkOdds joins the two for agents that use tools.
 
@@ -164,6 +164,6 @@ pnpm --dir web build      # puts the page into the Python package
 
 ## Licence
 
-Apache 2.0, see [LICENSE](LICENSE). The Archivo font and React, which the page contains, keep [their own licences](web/public/licenses.txt).
+Apache 2.0, see [LICENSE](https://github.com/prasukdurugkar/forkodds/blob/main/LICENSE). The Archivo font and React, which the page contains, keep [their own licences](https://github.com/prasukdurugkar/forkodds/blob/main/web/public/licenses.txt).
 
 Built with AI assistance.

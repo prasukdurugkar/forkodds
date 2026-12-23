@@ -9,11 +9,24 @@ description = "Estimate how often an AI agent makes a rare, costly mistake, by f
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
+authors = [{ name = "Prasuk Durugkar" }]
+keywords = ["ai agents", "llm", "testing", "evaluation", "reliability", "rare events", "simulation"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Testing",
+    "Typing :: Typed",
+]
 dependencies = ["httpx>=0.28", "numpy>=2.0", "scipy>=1.14"]
 
 [project.urls]
 Homepage = "https://forkodds.netlify.app"
 Source = "https://github.com/prasukdurugkar/forkodds"
+Changes = "https://github.com/prasukdurugkar/forkodds/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 llm = ["anthropic>=2.25"]
