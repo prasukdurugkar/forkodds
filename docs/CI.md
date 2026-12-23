@@ -77,10 +77,8 @@ GitHub doesn't give secrets to pull requests from forks, so the test can't run f
 
 ## Other build systems
 
-Install ForkOdds from your copy of this repository. It isn't on PyPI.
-
 ```
-pip install "./forkodds[llm]"
+pip install "forkodds[llm]"
 forkodds test --junit results.xml --markdown summary.md
 ```
 

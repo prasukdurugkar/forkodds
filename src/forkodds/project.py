@@ -270,7 +270,7 @@ def open_agent(project: Project, instructions: str | None = None) -> Iterator[Ag
         )
     except ImportError:
         raise CannotConnect(
-            'Testing an agent needs more parts. In the ForkOdds folder: pip install ".[llm]"'
+            'Testing an agent needs more parts: pip install "forkodds[llm]"'
         ) from None
     launcher: Launcher
     if agent.kind == "start":

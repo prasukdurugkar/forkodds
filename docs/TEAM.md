@@ -4,16 +4,16 @@ One place where everyone sees how safe each agent is, how that changed, and what
 
 ## Start it
 
-On your own computer, in this repository's folder:
+On your own computer:
 
 ```
-pip install ".[team]"
+pip install "forkodds[team]"
 forkodds team
 ```
 
 It prints a link. Whoever opens it makes the first account and becomes the admin. Everything is kept in the folder `forkodds-team`, or the one you name with `--data`.
 
-On a server, with https, in a copy of this folder:
+On a server, with https, in a copy of [the repository](https://github.com/prasukdurugkar/forkodds):
 
 ```
 echo "FORKODDS_ADDRESS=forkodds.example.com" > .env

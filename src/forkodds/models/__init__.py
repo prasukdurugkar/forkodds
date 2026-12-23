@@ -37,7 +37,7 @@ def connect(
         from forkodds.models.chat import ChatModel
         from forkodds.models.claude import PRICES, ClaudeModel, Effort
     except ImportError:
-        raise CannotConnect('Testing a real AI needs more parts. In the ForkOdds folder: pip install ".[llm]"') from None
+        raise CannotConnect('Testing a real AI needs more parts: pip install "forkodds[llm]"') from None
 
     if url:
         with ChatModel(url, name, temperature, os.environ.get(SERVER_KEY)) as chat:

@@ -560,7 +560,7 @@ def _team(arguments: argparse.Namespace) -> int:
         from forkodds.team.server import run
     except ImportError:
         raise UsageError(
-            'The dashboard needs more parts. In the ForkOdds folder: pip install ".[team]"'
+            'The dashboard needs more parts: pip install "forkodds[team]"'
         ) from None
 
     if arguments.restore:

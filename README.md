@@ -12,14 +12,12 @@ It is for teams whose AI can send money, change orders, cancel bookings or delet
 
 ## Try it, free
 
-You need Python 3.11 or newer, and Git:
+You need Python 3.11 or newer:
 
 ```
-git clone https://github.com/prasukdurugkar/forkodds
-cd forkodds
 python -m venv .venv
 .venv\Scripts\activate          # on macOS and Linux: source .venv/bin/activate
-pip install ".[llm,team]"
+pip install "forkodds[llm,team]"
 forkodds test refunds --ai pretend
 ```
 
@@ -152,6 +150,8 @@ Splitting comes from 1950s particle physics. Others have applied it to language 
 ## Develop
 
 ```
+git clone https://github.com/prasukdurugkar/forkodds
+cd forkodds
 pip install -e ".[dev]"
 pytest                    # add -m "not slow" for a quick pass
 mypy

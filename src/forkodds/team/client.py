@@ -56,7 +56,7 @@ def _ask(
         import httpx
     except ImportError:
         raise WorldError(
-            'The team dashboard needs more parts. In the ForkOdds folder: pip install ".[llm]"'
+            'The team dashboard needs more parts: pip install "forkodds[llm]"'
         ) from None
 
     token = os.environ.get(TOKEN)
