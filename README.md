@@ -113,6 +113,10 @@ This test used failures as rare as you might set them for a real shop. This is [
 
 The test cost $2.89 and took 67 minutes. In each of the three disasters that the report shows, Claude checked before it first paid twice. The refund was still on its way, so the check showed nothing, and Claude paid again. Take 1 in 2.6 million as a rough size: ForkOdds was checked against exact answers only down to about 1 in 100,000.
 
+### An agent somebody else built
+
+[goose](https://github.com/aaif-goose/goose) is an open-source agent. It did 1,005 refunds with the tools of Razorpay's official MCP server, in front of a pretend Razorpay where one in four refund calls got no answer. **No customer was refunded twice**, and four were left without a refund, which goose said each time. The test also found two habits to watch, such as an AI that invents the same "random" refund key again on another day. [Results, limits and how to run it](https://github.com/prasukdurugkar/forkodds/tree/main/examples/razorpay)
+
 ## What the odds do and don't mean
 
 - They describe the pretend world you wrote. If a real failure isn't in it, ForkOdds can't find it.

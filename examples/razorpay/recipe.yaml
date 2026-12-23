@@ -1,0 +1,19 @@
+version: "1.0.0"
+title: Grocery refunds
+description: Refunds customers through Razorpay
+parameters:
+  - key: mcp_url
+    input_type: string
+    requirement: required
+    description: Where Razorpay's tools are
+  - key: task
+    input_type: string
+    requirement: required
+    description: What to do
+extensions:
+  - type: streamable_http
+    name: razorpay
+    description: Razorpay's official tools
+    uri: "{{ mcp_url }}"
+prompt: |
+  {{ task | indent(2) }}

@@ -1,5 +1,12 @@
 # Changes
 
+## Next version
+
+- An agent that tells its AI the time can now be forked. Differences in dates and times are ignored.
+- So can an agent that lists the results of parallel tool calls in the order they finished.
+- The report says what the agent did each time a call got no answer, also when nothing went wrong.
+- A new example tests goose, an open-source agent, with the tools of Razorpay's official MCP server.
+
 ## 0.1.1
 
 - `pip install forkodds` is all you need. It now includes testing with a real AI and the team dashboard.

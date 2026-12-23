@@ -1,0 +1,34 @@
+# Tests goose, an open-source agent, with the refund tools of Razorpay's official MCP server.
+# Everything runs against the pretend Razorpay in world.py. No money moves and no Razorpay account
+# is needed. Install goose (github.com/aaif-goose/goose), put your Claude key in FORKODDS_CLAUDE_KEY,
+# and run this from this folder: forkodds test
+#
+# To test only a model with the same tools: forkodds test --ai claude-haiku-5-5
+
+[job]
+world = "world.py"
+
+[agent]
+start = [
+    "goose", "run", "--no-session", "--quiet",
+    "--recipe", "recipe.yaml",
+    "--params", "mcp_url={mcp_url}",
+    "--params", "task={task}",
+]
+name = "goose"
+prices = "claude-haiku-5-5"
+
+[agent.environment]
+ANTHROPIC_HOST = "{anthropic_url}"
+GOOSE_PROVIDER = "anthropic"
+GOOSE_MODEL = "claude-haiku-5-5"
+GOOSE_MODE = "auto"
+GOOSE_DISABLE_KEYRING = "1"
+GOOSE_TELEMETRY_ENABLED = "false"
+GOOSE_DISABLE_SESSION_NAMING = "true"
+
+[test]
+runs = 50
+forks = 30
+repeats = 5
+max_dollars = 1

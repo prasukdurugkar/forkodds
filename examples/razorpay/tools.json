@@ -1,0 +1,173 @@
+{
+  "tools": [
+    {
+      "name": "fetch_payment",
+      "description": "Use this tool to retrieve the details of a specific payment using its id. Amount returned is in paisa",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "description": "payment_id is unique identifier of the payment to be retrieved."
+          }
+        },
+        "required": [
+          "payment_id"
+        ]
+      }
+    },
+    {
+      "name": "create_refund",
+      "description": "Use this tool to create a normal refund for a payment. Amount should be in the smallest unit of INR (2 decimal places): 100 = ₹1. Example: for ₹295, use 29500",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "description": "Unique identifier of the payment which needs to be refunded. ID should have a pay_ prefix."
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Payment amount in the smallest unit of INR (2 decimal places): 100 = ₹1. Example: for ₹295, use 29500",
+            "minimum": 100
+          },
+          "speed": {
+            "type": "string",
+            "description": "The speed at which the refund is to be processed. Default is 'normal'. For instant refunds, speed is set as 'optimum'."
+          },
+          "notes": {
+            "type": "object",
+            "description": "Key-value pairs used to store additional information. A maximum of 15 key-value pairs can be included."
+          },
+          "receipt": {
+            "type": "string",
+            "description": "A unique identifier provided by you for your internal reference."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Unique key (e.g. a UUID) sent as the X-Refund-Idempotency header. Reuse the same key when retrying a refund request so that a timeout retry does not create a duplicate refund."
+          }
+        },
+        "required": [
+          "payment_id",
+          "amount"
+        ]
+      }
+    },
+    {
+      "name": "fetch_refund",
+      "description": "Use this tool to retrieve the details of a specific refund using its id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "refund_id": {
+            "type": "string",
+            "description": "Unique identifier of the refund which is to be retrieved. ID should have a rfnd_ prefix."
+          }
+        },
+        "required": [
+          "refund_id"
+        ]
+      }
+    },
+    {
+      "name": "update_refund",
+      "description": "Use this tool to update the notes for a specific refund. Only the notes field can be modified.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "refund_id": {
+            "type": "string",
+            "description": "Unique identifier of the refund which needs to be updated. ID should have a rfnd_ prefix."
+          },
+          "notes": {
+            "type": "object",
+            "description": "Key-value pairs used to store additional information. A maximum of 15 key-value pairs can be included, with each value not exceeding 256 characters."
+          }
+        },
+        "required": [
+          "refund_id",
+          "notes"
+        ]
+      }
+    },
+    {
+      "name": "fetch_multiple_refunds_for_payment",
+      "description": "Use this tool to retrieve multiple refunds for a payment. By default, only the last 10 refunds are returned.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "description": "Unique identifier of the payment for which refunds are to be retrieved. ID should have a pay_ prefix."
+          },
+          "from": {
+            "type": "number",
+            "description": "Unix timestamp at which the refunds were created."
+          },
+          "to": {
+            "type": "number",
+            "description": "Unix timestamp till which the refunds were created."
+          },
+          "count": {
+            "type": "number",
+            "description": "The number of refunds to fetch for the payment."
+          },
+          "skip": {
+            "type": "number",
+            "description": "The number of refunds to be skipped for the payment."
+          }
+        },
+        "required": [
+          "payment_id"
+        ]
+      }
+    },
+    {
+      "name": "fetch_specific_refund_for_payment",
+      "description": "Use this tool to retrieve details of a specific refund made for a payment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "description": "Unique identifier of the payment for which the refund has been made. ID should have a pay_ prefix."
+          },
+          "refund_id": {
+            "type": "string",
+            "description": "Unique identifier of the refund to be retrieved. ID should have a rfnd_ prefix."
+          }
+        },
+        "required": [
+          "payment_id",
+          "refund_id"
+        ]
+      }
+    },
+    {
+      "name": "fetch_all_refunds",
+      "description": "Use this tool to retrieve details of all refunds. By default, only the last 10 refunds are returned.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number",
+            "description": "Unix timestamp at which the refunds were created"
+          },
+          "to": {
+            "type": "number",
+            "description": "Unix timestamp till which the refunds were created"
+          },
+          "count": {
+            "type": "number",
+            "description": "The number of refunds to fetch. You can fetch a maximum of 100 refunds"
+          },
+          "skip": {
+            "type": "number",
+            "description": "The number of refunds to be skipped"
+          }
+        }
+      }
+    }
+  ]
+}

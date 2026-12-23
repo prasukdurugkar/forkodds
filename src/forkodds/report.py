@@ -23,6 +23,12 @@ KINDS = {
     "loss": "lost something, but less than the limit",
     "disaster": "ended in the disaster",
 }
+MOVES = {
+    "same": "it sent exactly the same call again",
+    "changed": "it called the same tool again, with something changed",
+    "other": "it used another tool next, for example to look up what had happened",
+    "nothing": "it did nothing more about that case",
+}
 
 
 def write(report: Report, path: Path) -> None:
@@ -245,11 +251,22 @@ def _ordinary(report: Report) -> str:
         if rows
         else ""
     )
+    silent = sum(report.after_no_answer.values())
+    moves = "".join(
+        f"<li><b>{n} of {silent}</b> {MOVES[move]}</li>"
+        for move, n in report.after_no_answer.items()
+    )
+    careful = (
+        '<h3 style="margin-top:1.6rem">What it did when a call got no answer</h3>'
+        f'<ul class="found">{moves}</ul>'
+        if moves
+        else ""
+    )
     return (
         f"<section><h2>{report.runs:,} ordinary runs</h2>"
         f"<p>This is what a normal test would show you.{' One square is one run.' * drawn}</p>"
         f'<div class="squares" aria-hidden="true">{squares}</div><p class="keys">{keys}</p>'
-        f"{other}</section>"
+        f"{careful}{other}</section>"
     )
 
 

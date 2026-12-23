@@ -8,9 +8,11 @@ This works if the same answers always make the agent ask the same questions. Tha
 every step of every replay, and the test stops with an explanation if it isn't true.
 """
 
+import itertools
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -690,12 +692,76 @@ class _BrokeDown(CannotFork):
 def _changed(why: str) -> WorldError:
     return CannotFork(
         "Your agent behaved differently when it was given the same answers again, so its runs "
-        f"can't be forked. {why} Common causes are the current time, random ids, and AI requests "
+        f"can't be forked. {why} Common causes are random ids, and AI requests "
         "sent at the same time. See docs/AGENTS.md, or use --repeats 0 to only count."
     )
 
 
+_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
+_TIME = (
+    r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?"
+    r"(?: ?[AaPp](?:\.[Mm]\.|[Mm]\b))?(?: ?(?:Z\b|[+-]\d{2}:?\d{2}\b))?"
+)
+_DAY = rf"\d{{4}}-\d{{2}}-\d{{2}}|{_MONTH} \d{{1,2}},? \d{{4}}|\d{{1,2}} {_MONTH},? \d{{4}}"
+_WEEKDAY = r"\b(?:Mon|Tues?|Wed(?:nes)?|Thu(?:rs)?|Fri|Sat(?:ur)?|Sun)(?:day)?\b"
+_CLOCK = re.compile(rf"(?:{_WEEKDAY},? )?(?:(?:{_DAY})(?:(?:T|,? (?:at )?){_TIME})?|\b{_TIME})")
+_SECONDS = re.compile(r"\b1\d{9}(?:\d{3})?(?:\.\d+)?\b")
+
+
+def _without_clock(text: str) -> str:
+    """The text with every date and time blanked out.
+
+    Many agents tell their AI what time it is. In a replay all answers are the same as before, so a
+    time can only differ because the agent looked at the clock again, and that is harmless.
+    """
+
+    def seconds(found: re.Match[str]) -> str:
+        value = float(found[0])
+        value = value / 1000 if value > 1e11 else value
+        return "<time>" if abs(value - time.time()) < 7 * 86_400 else found[0]
+
+    return _SECONDS.sub(seconds, _CLOCK.sub("<time>", text))
+
+
+def _result_id(part: Any) -> str | None:
+    """Which tool call this part of a conversation answers, in any of the three APIs."""
+    if not isinstance(part, dict):
+        return None
+    if part.get("type") == "tool_result":
+        return str(part.get("tool_use_id"))
+    if part.get("role") == "tool":
+        return str(part.get("tool_call_id"))
+    return str(part.get("call_id")) if part.get("type") == "function_call_output" else None
+
+
+def _in_order(value: Any) -> Any:
+    """The same request, with the results of tools that ran at the same time in a fixed order.
+
+    Many agents list them in the order they finished, which is luck. Each result still says which
+    call it belongs to. Marks for the AI's cache move along with the last one, so they go too.
+    """
+    if isinstance(value, dict):
+        return {key: _in_order(item) for key, item in value.items() if key != "cache_control"}
+    if not isinstance(value, list):
+        return value
+    parts: list[Any] = []
+    for is_result, group in itertools.groupby(value, lambda part: _result_id(part) is not None):
+        together = [_in_order(part) for part in group]
+        parts += (
+            sorted(together, key=lambda part: _result_id(part) or "") if is_result else together
+        )
+    return parts
+
+
+def _comparable(request: str) -> str:
+    ordered = json.dumps(_in_order(json.loads(request)), sort_keys=True, ensure_ascii=False)
+    return _without_clock(ordered)
+
+
 def _compare(before: str, now: str) -> None:
+    if before == now:
+        return
+    before, now = _comparable(before), _comparable(now)
     if before == now:
         return
     at = next(

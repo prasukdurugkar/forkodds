@@ -66,6 +66,8 @@ class Event:
     subject: str
     loss: float
     danger: float
+    outcome: str = ""
+    """How the call failed, such as "no_answer". Empty when it worked."""
 
 
 class BudgetReached(Exception):
@@ -245,6 +247,7 @@ class AgentProcess:
             subject,
             world.loss(),
             world.danger(),
+            world.outcome if tool else "",
         )
 
 

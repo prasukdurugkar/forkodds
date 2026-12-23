@@ -136,7 +136,7 @@ This is only right if **the same answers lead your agent to the same requests**.
 
 | It changes because of | What to do |
 |---|---|
-| The current time or date in a prompt | Read it from a setting, and fix it in `environment` |
+| The current time or date in a prompt | Nothing. ForkOdds ignores differences in dates and times |
 | Random ids in a prompt | Use the case id, or a fixed random seed |
 | Random ids that protect against acting twice | Nothing, if the tool's `reference` setting names them. ForkOdds follows them |
 | Something remembered from earlier runs | Start each run with empty storage |

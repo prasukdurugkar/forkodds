@@ -3,8 +3,10 @@ import json
 import secrets
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +16,14 @@ from careless import SHOP, Careless, CarelessUpstream, agent, careless, shop
 
 from forkodds.agent import AgentProcess
 from forkodds.gateway import Gateway
-from forkodds.live import CommandAgent, Connection, FunctionAgent, LiveProcess
+from forkodds.live import (
+    CommandAgent,
+    Connection,
+    FunctionAgent,
+    LiveProcess,
+    _compare,
+    _without_clock,
+)
 from forkodds.scenario import ScenarioWorld
 from forkodds.study import Plan, study
 from forkodds.world import WorldError
@@ -96,6 +105,72 @@ def test_an_agent_that_changes_its_requests_is_found_out(gateway: Gateway) -> No
     assert "AGENTS.md" in str(error.value)
     # Counting needs no replay, so it still works.
     assert study(live(gateway, forgetful), Plan(20, 12, 0), 3).runs == 20
+
+
+def test_an_agent_that_tells_its_ai_the_time_can_be_forked(gateway: Gateway) -> None:
+    seconds = itertools.count()
+
+    def on_time(connection: Connection) -> None:
+        now = datetime(2026, 12, 23, 17, 59, tzinfo=UTC) + timedelta(seconds=next(seconds))
+        agent(replace(connection, task=f"It is {now.isoformat()}. {connection.task}"))
+
+    plan = Plan(20, 12, 5)
+    known = study(AgentProcess(world, Careless()), plan, 3)
+    tested = study(live(gateway, on_time), plan, 3)
+    assert tested.forked_runs > 0
+    assert (tested.odds, tested.range) == (known.odds, known.range)
+
+
+@pytest.mark.parametrize(
+    "clock",
+    [
+        "2026-12-23 17:59:00 +05:30",
+        "2026-12-23T12:29:41.118Z",
+        "2026-12-23",
+        "Wednesday, December 23, 2026 at 5:59 PM",
+        "Wed, 23 Dec 2026 12:29:41 +0000",
+        "17:59",
+    ],
+)
+def test_every_common_way_to_write_the_time_is_ignored(clock: str) -> None:
+    assert _without_clock(f"Now: {clock}. Refund 240.") == "Now: <time>. Refund 240."
+
+
+def test_only_a_number_close_to_now_is_a_time() -> None:
+    now = int(time.time())
+    assert _without_clock(f"at {now} or {now}123") == "at <time> or <time>"
+    for text in ("order 1234567890", "call 1500826740", "₹1,150 for 3 items", "pay_17a59"):
+        assert _without_clock(text) == text
+
+
+def results(api: str, *given: tuple[str, str]) -> str:
+    """A request in which the AI gets these tool results, listed in this order."""
+    if api == "anthropic":
+        parts = [{"type": "tool_result", "tool_use_id": i, "content": c} for i, c in given]
+        parts[-1]["cache_control"] = {"type": "ephemeral"}  # type: ignore[assignment]
+        return json.dumps({"messages": [{"role": "user", "content": parts}]})
+    if api == "openai":
+        said = [{"role": "tool", "tool_call_id": i, "content": c} for i, c in given]
+        return json.dumps({"messages": [{"role": "user", "content": "Go"}, *said]})
+    outputs = [{"type": "function_call_output", "call_id": i, "output": c} for i, c in given]
+    return json.dumps({"input": outputs})
+
+
+@pytest.mark.parametrize("api", ["anthropic", "openai", "responses"])
+def test_tools_that_finish_in_another_order_are_the_same_run(api: str) -> None:
+    before = results(api, ("a", "paid"), ("b", "timed out"))
+    _compare(before, results(api, ("b", "timed out"), ("a", "paid")))
+    # The same words for another call are a real change.
+    with pytest.raises(WorldError, match="Its AI request changed"):
+        _compare(before, results(api, ("a", "timed out"), ("b", "paid")))
+    with pytest.raises(WorldError, match="Its AI request changed"):
+        _compare(before, results(api, ("a", "paid")))
+
+
+def test_messages_in_another_order_are_a_real_change() -> None:
+    one, two = {"role": "user", "content": "Go"}, {"role": "user", "content": "Stop"}
+    with pytest.raises(WorldError, match="Its AI request changed"):
+        _compare(json.dumps({"messages": [one, two]}), json.dumps({"messages": [two, one]}))
 
 
 def test_an_agent_that_never_asks_its_ai_is_a_setup_mistake(gateway: Gateway) -> None:

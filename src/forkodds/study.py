@@ -11,13 +11,13 @@ import random
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
-from forkodds.agent import AgentProcess, BudgetReached, ModelFailed, Run, Stopped, check
+from forkodds.agent import AgentProcess, BudgetReached, Event, ModelFailed, Run, Stopped, check
 from forkodds.estimators import (
     Climb,
     PilotStage,
@@ -140,6 +140,8 @@ class Report:
     """Ordinary runs in which the agent passed some of its work to a person."""
     problems: dict[str, int] = field(default_factory=dict)
     """How many ordinary runs ended with each problem, most common first."""
+    after_no_answer: dict[str, int] = field(default_factory=dict)
+    """What the agent did next about a case, each time a call about it got no answer."""
     broken: int = 0
     """Ordinary runs cut short by an error or the spending limit. The range allows for them."""
     unfinished: int = 0
@@ -436,8 +438,10 @@ class _Study:
         report.runs = len(climbs)
         report.disasters = sum(c.failed for c in climbs)
         problems: Counter[str] = Counter()
+        next_moves: Counter[str] = Counter()
         for climbed in climbs:
             end = climbed.end
+            next_moves.update(_after_no_answer(end.events))
             if climbed.failed:
                 continue
             outcome = _outcome(climbed)
@@ -450,6 +454,7 @@ class _Study:
             if end.stopped and not end.world.finished():
                 problems[end.stopped] += 1
         report.problems = dict(problems.most_common())
+        report.after_no_answer = dict(next_moves.most_common())
         report.idle = len(idle)
         if report.did_nothing:
             report.idle_reason = _why_idle(idle)
@@ -686,6 +691,26 @@ def _why_idle(runs: Sequence[Run]) -> str:
         else "It never called a tool."
     )
     return looked + (f" It said: “{said.most_common(1)[0][0][:200]}”" if said else "")
+
+
+def _after_no_answer(events: Sequence[Event]) -> Iterator[str]:
+    """What the agent did next about the same case, for each call that got no answer.
+
+    This shows how careful it is, also in tests where nothing went wrong.
+    """
+    calls = [event for event in events if event.tool]
+    for index, event in enumerate(calls):
+        if event.outcome != "no_answer":
+            continue
+        # A tool without a subject, such as one that lists everything, may be about any case.
+        about = (e for e in calls[index + 1 :] if e.subject == event.subject or not e.subject)
+        then = next(about, None)
+        if then is None:
+            yield "nothing"
+        elif then.tool != event.tool:
+            yield "other"
+        else:
+            yield "same" if then.arguments == event.arguments else "changed"
 
 
 def _outcome(climbed: Climb[Run]) -> str:
