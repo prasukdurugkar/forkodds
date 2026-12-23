@@ -1,6 +1,6 @@
 # Changes
 
-## Next version
+## 0.1.2
 
 - An agent that tells its AI the time can now be forked. Differences in dates and times are ignored.
 - So can an agent that lists the results of parallel tool calls in the order they finished.

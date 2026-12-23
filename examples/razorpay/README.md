@@ -46,13 +46,7 @@ goose adds the skills it finds on your computer to its instructions. We removed 
 
 ## Run it yourself
 
-Forking goose needs a ForkOdds newer than 0.1.1. Until that is out, install it from GitHub:
-
-```
-pip install git+https://github.com/prasukdurugkar/forkodds
-```
-
-Then install goose, put your Claude key in `FORKODDS_CLAUDE_KEY`, and run this in this folder. It stops at $1.
+Forking goose needs ForkOdds 0.1.2 or newer (`pip install --upgrade forkodds`). Install goose, put your Claude key in `FORKODDS_CLAUDE_KEY`, and run this in this folder. It stops at $1.
 
 ```
 forkodds test
