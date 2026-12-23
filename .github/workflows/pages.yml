@@ -1,0 +1,36 @@
+# Puts the page on https://prasukdurugkar.github.io/forkodds/ whenever it changes on main.
+name: Pages
+on:
+  push:
+    branches: [main]
+    paths: ["src/forkodds/page/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Leave out the team dashboard, which needs a server
+        run: |
+          cp -r src/forkodds/page "$RUNNER_TEMP/site"
+          rm "$RUNNER_TEMP"/site/team.html "$RUNNER_TEMP"/site/assets/team-*
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/site
+      - id: deploy
+        uses: actions/deploy-pages@v5

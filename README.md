@@ -8,7 +8,7 @@ It is for teams whose AI can send money, change orders, cancel bookings or delet
 
 ![Part of a report: four steps that lost ₹10,000](https://raw.githubusercontent.com/prasukdurugkar/forkodds/main/docs/report.jpg)
 
-**[Try it in your browser](https://forkodds.netlify.app)**: build a refund robot, then watch how it loses money.
+**[Try it in your browser](https://prasukdurugkar.github.io/forkodds/)**: build a refund robot, then watch how it loses money. The same page is also at [forkodds.netlify.app](https://forkodds.netlify.app).
 
 ## Try it, free
 
