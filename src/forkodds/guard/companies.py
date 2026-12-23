@@ -65,6 +65,8 @@ class Asked:
     of the same amount with different claims are different refunds."""
     account: str = ""
     """Platforms act for other companies, which each have an account."""
+    wanted: Mapping[str, Any] = field(default_factory=dict)
+    """What the agent wants to see in the answer, where it can choose that."""
 
 
 @dataclass(frozen=True)
@@ -110,6 +112,14 @@ class Company:
     account_header: ClassVar[str]
     key_header: ClassVar[str]
     """Where an agent puts its own key."""
+    other_key_names: ClassVar[tuple[str, ...]] = ()
+    """These work instead of ``key_names``."""
+    agent_key_header: ClassVar[str] = "Authorization"
+    """Where the company's own library puts the key, and so where the agent's key is."""
+    most: ClassVar[int] = MOST_LISTED
+    """How much of the company's list the guard reads."""
+    tool: ClassVar[str] = ""
+    """The name of the refund in a pretend company, if its address does more than that."""
     passed_on: ClassVar[tuple[str, ...]] = ()
     """Headers of the agent that the company may see."""
     lookups: ClassVar[tuple[str, ...]]
@@ -124,6 +134,26 @@ class Company:
     def authorization(self, keys: Mapping[str, str]) -> tuple[str, str]:
         """The name and password for the company."""
         raise NotImplementedError
+
+    def looks(self, body: bytes, kind: str) -> bytes | None:
+        """Where one address does everything: the request, if it only asks something."""
+        return None
+
+    def read_answer(self, answer: Answer) -> Answer:
+        """The answer to a refund, as if it came from a company that uses the status for errors."""
+        return answer
+
+    def show(self, refund: Mapping[str, Any], asked: Asked) -> Call | None:
+        """Asks for the refund in the shape that the agent wants."""
+        return None
+
+    def reply(self, kept: Any, shown: Answer | None, asked: Asked) -> Any:
+        """What the agent gets, from what the guard kept and what ``show`` brought."""
+        return kept
+
+    def about(self, more: Mapping[str, Any]) -> str:
+        """What people should see next to the amount."""
+        return str(more.get("narration") or "")
 
     def may_read(self, path: str) -> bool:
         return any(re.fullmatch(pattern, path) for pattern in self.lookups)
@@ -481,10 +511,3 @@ class RazorpayPayouts(Razorpay):
         if len(named) > 1:
             raise BadRequest("account_number is there twice.")
         return named[0] if named else ""
-
-
-COMPANIES: dict[str, type[Company]] = {
-    "stripe": Stripe,
-    "razorpay": Razorpay,
-    "razorpay-payouts": RazorpayPayouts,
-}

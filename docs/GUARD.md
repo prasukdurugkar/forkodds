@@ -1,6 +1,6 @@
 # The guard
 
-The guard stands between your agent and Stripe or Razorpay. Your agent asks for refunds, or for [payouts through RazorpayX](#payouts), as before. The guard keeps the same one from going out twice, and asks a person when something looks unusual.
+The guard stands between your agent and Stripe, Razorpay or [Shopify](#shopify). Your agent asks for refunds, or for [payouts through RazorpayX](#payouts), as before. The guard keeps the same one from going out twice, and asks a person when something looks unusual.
 
 See it in a minute, with a pretend company. No key, no money:
 
@@ -9,7 +9,7 @@ pip install forkodds
 forkodds guard --demo
 ```
 
-Open the link it prints. You play a careless agent: refund a customer, let the answer get lost, and ask again. Without the guard, the customer is paid twice. With it, once. `--demo stripe` does the same with a pretend Stripe, and `--demo razorpay-payouts` with payouts.
+Open the link it prints. You play a careless agent: refund a customer, let the answer get lost, and ask again. Without the guard, the customer is paid twice. With it, once. `--demo stripe` and `--demo shopify` do the same with a pretend Stripe or Shopify, and `--demo razorpay-payouts` with payouts.
 
 ## Who needs it
 
@@ -39,7 +39,7 @@ It keeps your real key, and gives each agent its own key that only works here. E
 
 ```toml
 [guard]
-company = "razorpay"     # or "stripe"
+company = "razorpay"     # or "stripe", or "shopify"
 currency = "INR"         # INR, USD, EUR or GBP
 ask_above = 1000         # a person has to agree to a bigger refund
 a_day = 20000            # and to every refund after this much in 24 hours
@@ -66,6 +66,7 @@ forkodds guard
 |---|---|
 | Stripe | `STRIPE_API_KEY`. Use a [restricted key](https://docs.stripe.com/keys/restricted-api-keys) that may write refunds and read charges and PaymentIntents, and nothing else |
 | Razorpay | `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` |
+| Shopify | See [Shopify](#shopify) |
 
 It prints a link for the first account. Start with a test key of your company. The page says whether it is one.
 
@@ -143,6 +144,45 @@ The settings above work here too, and these are different:
 
 It was tested with a pretend RazorpayX that follows the [public documentation](SHOPIFY_AND_PAYOUTS.md), and not yet with a real account.
 
+## Shopify
+
+Shopify caps a refund at what the customer paid, so a full refund can't go out twice. A part of an order can. Shopify asks for a key with each refund, but an agent that makes a new key for each try pays each time.
+
+```toml
+[guard]
+company = "shopify"
+address = "https://your-shop.myshopify.com"
+currency = "USD"         # the currency your customers pay in
+ask_above = 100          # a person has to agree to a bigger refund
+a_day = 2000             # and to every refund after this much in 24 hours
+```
+
+The key comes from an app of your own that may read and write orders:
+
+| Your app | Environment variables |
+|---|---|
+| Made in Shopify's Dev Dashboard, in the same organization as the shop | `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`. The guard gets a new key each day by itself |
+| Made in the admin of your shop, which only older apps are | `SHOPIFY_ACCESS_TOKEN` |
+
+Your agent sends the same GraphQL as before to the guard, with its own key in Shopify's header:
+
+```python
+client = httpx.Client(
+    base_url="https://guard.example.com", headers={"X-Shopify-Access-Token": "fg_..."}
+)
+client.post("/admin/api/2026-10/graphql.json", json={"query": query, "variables": variables})
+```
+
+- **Questions go through as they are. Of all changes, only `refundCreate` does**, one at a time. Cancelling an order, which also pays back money, is refused, and so is everything else that changes something.
+- **The guard reads the refund and sends its own version of it**, then asks Shopify for the fields that your agent wanted. `refund`, `order` and `userErrors` are possible.
+- **A refund without `transactions` is refused.** Shopify would return no money, and still say that it worked. `allowOverRefunding` and refunds to store credit are refused too.
+- **Tell it which claim a refund is for in the note**, such as `claim: ticket-8841`. Shopify has no hidden place for it.
+- **The guard's own mark is at the end of each note**, such as `[fo-5e0c...]`. Your team sees it in Shopify. Leave it there: it is how the guard finds its refund again.
+- A refusal comes with status 200, in `errors` and in `userErrors`, because that is how Shopify does it.
+- Shopify shows an app only the orders of the last 60 days, unless it allows more. The guard can't refund an order that it can't see.
+
+It was tested with a pretend Shopify that follows the [public documentation](SHOPIFY_AND_PAYOUTS.md), and not yet with a real shop.
+
 ## What your agent gets back
 
 Answers look like the company's own, so its library works as before. A header says what the guard did:
@@ -157,7 +197,7 @@ Answers look like the company's own, so its library works as before. A header sa
 
 ## When nobody can tell
 
-Sometimes the company doesn't answer, and its list doesn't show the refund. The guard then keeps trying with the same key, which the company recognises. Stripe promises that for 24 hours, and Razorpay doesn't say for how long. After 23 hours the guard stops, because a later try could pay a second time. It then asks a person to look the refund up at the company. It goes on looking by itself for 15 days, in case it still shows up.
+Sometimes the company doesn't answer, and its list doesn't show the refund. The guard then keeps trying with the same key, which the company recognises. Stripe and Shopify promise that for 24 hours, and Razorpay doesn't say for how long. After 23 hours the guard stops, because a later try could pay a second time. It then asks a person to look the refund up at the company. It goes on looking by itself for 15 days, in case it still shows up.
 
 ## What it costs you
 
@@ -225,6 +265,6 @@ Use one guard for all agents. Two guards with separate data don't know of each o
 - It doesn't decide whether a refund is **right**. If an agent refunds the wrong customer a small amount, the guard can't know. [Test your agent](PAYMENTS.md) for that.
 - It handles refunds and payouts, one kind for each guard. Subscriptions and new payments are refused.
 - Amounts in currencies without cents, such as yen, aren't supported yet.
-- Refunds that people make directly at Stripe or Razorpay don't pass through it. It does see them before it sends another one, also when a person agrees to one that was waiting.
+- Refunds that people make directly at Stripe, Razorpay or Shopify don't pass through it. It does see them before it sends another one, also when a person agrees to one that was waiting.
 - It never receives card numbers. Your assessor decides what applies to it under PCI rules.
-- It wasn't reviewed by Stripe, Razorpay or an outside security company.
+- It wasn't reviewed by Stripe, Razorpay, Shopify or an outside security company.

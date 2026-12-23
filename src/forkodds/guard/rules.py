@@ -6,12 +6,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from forkodds.guard.companies import COMPANIES, Company
+from forkodds.guard.companies import Company, Razorpay, RazorpayPayouts, Stripe
+from forkodds.guard.shopify import Shopify
 from forkodds.settings import Section, read_toml
 from forkodds.words import SIGNS
 from forkodds.world import WorldError
 
-NAMES = {"stripe": "Stripe", "razorpay": "Razorpay", "razorpay-payouts": "RazorpayX payouts"}
+COMPANIES: dict[str, type[Company]] = {
+    "stripe": Stripe,
+    "razorpay": Razorpay,
+    "razorpay-payouts": RazorpayPayouts,
+    "shopify": Shopify,
+}
+NAMES = {
+    "stripe": "Stripe",
+    "razorpay": "Razorpay",
+    "razorpay-payouts": "RazorpayX payouts",
+    "shopify": "Shopify",
+}
 LOCAL = ("127.0.0.1", "localhost", "::1")
 
 
@@ -69,7 +81,7 @@ def read_rules(file: Path) -> Rules:
 
 def rules_from(s: Section) -> Rules:
     company = s.choice("company", NAMES)
-    currency = s.text("currency", "USD" if company == "stripe" else "INR").upper()
+    currency = s.text("currency", "INR" if company.startswith("razorpay") else "USD").upper()
     if currency not in SIGNS:
         known = ", ".join(SIGNS)
         raise s.wrong("currency", f"must be one of: {known}. Others aren't supported yet")
@@ -115,19 +127,24 @@ def _yes(s: Section, key: str, usual: bool) -> bool:
 
 
 def read_keys(company: Company, environment: Mapping[str, str] = os.environ) -> dict[str, str]:
+    for names in (company.key_names, company.other_key_names):
+        if names and all(environment.get(name, "").strip() for name in names):
+            return {name: environment[name].strip() for name in names}
     missing = [name for name in company.key_names if not environment.get(name, "").strip()]
+    if company.other_key_names:
+        missing[-1] += f" (or {' and '.join(company.other_key_names)})"
     if missing:
         raise WorldError(
             f"Set {' and '.join(missing)} where the guard runs. It keeps your {company.name} key, "
             "so that your agent never has it."
         )
-    return {name: environment[name].strip() for name in company.key_names}
+    raise AssertionError(company.key_names)
 
 
 EXAMPLE = """Add this, with your own numbers:
 
 [guard]
-company = "stripe"      # or "razorpay", or "razorpay-payouts"
+company = "stripe"      # or "razorpay", "razorpay-payouts", "shopify"
 currency = "USD"
 ask_above = 100         # a person has to agree to a bigger refund
 a_day = 2000            # and to every refund after this much in 24 hours

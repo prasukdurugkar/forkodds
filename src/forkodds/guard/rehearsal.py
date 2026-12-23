@@ -32,13 +32,15 @@ class Rehearsal:
         self, method: str, path: str, query: str, body: bytes, headers: Mapping[str, str]
     ) -> Answer:
         answer = self._guard.handle("agent", method, path, query, body, headers)
-        if method == "POST":
-            did = answer.headers.get(MARK, "")
+        if method == "POST" and MARK in answer.headers:
+            did = answer.headers[MARK]
             text = json.dumps(answer.body, ensure_ascii=False)
             self._session.ask(GuardSaid(self._tool(path), f"{did}: {text}"))
         return answer
 
     def _tool(self, path: str) -> str:
+        if self._guard.company.tool:
+            return self._guard.company.tool
         creates = self._guard.company.creates
         wanted = (t for t in self._session.tools.values() if t.route and t.route[0] == "POST")
         for tool in wanted:

@@ -18,10 +18,12 @@ from forkodds.live import Connection, FunctionAgent, LiveProcess
 from forkodds.project import read_project
 from forkodds.study import Plan, Report, study
 from forkodds.world import WorldError
-from forkodds.worlds import GUARDED
+from forkodds.worlds import COMPANIES
 from forkodds.worlds.payments.payouts import ACCOUNT
+from forkodds.worlds.payments.shopify import GATEWAY, _gid
 
 CASES = 3
+GRAPHQL = "/admin/api/2026-10/graphql.json"
 
 
 class Refunder:
@@ -30,7 +32,7 @@ class Refunder:
     unit = "replies"
 
     def __init__(self, company: str) -> None:
-        self.cases = GUARDED[company].usual.cases[:CASES]
+        self.cases = COMPANIES[company].usual.cases[:CASES]
 
     def send(self, request: Any, seed: int) -> tuple[dict[str, Any], float]:
         case, name = 0, "refund"
@@ -52,6 +54,20 @@ class Refunder:
         return {"choices": [{"message": said}]}, 1
 
 
+def shopify(http: httpx.Client, name: str, payment: str, amount: int) -> str:
+    order = _gid(payment)
+    if name == "look":
+        query = "query ($id: ID!) { order(id: $id) { refunds(first: 5) { id } } }"
+        found = http.post(GRAPHQL, json={"query": query, "variables": {"id": order}}).json()
+        return "there" if found["data"]["order"]["refunds"] else "nothing"
+    move = {"orderId": order, "gateway": GATEWAY, "kind": "REFUND", "amount": f"{amount / 100:.2f}"}
+    query = """mutation ($input: RefundInput!, $key: String!) {
+      refundCreate(input: $input) @idempotent(key: $key) { refund { id } userErrors { message } }
+    }"""
+    given = {"input": {"orderId": order, "transactions": [move]}, "key": str(uuid.uuid4())}
+    return http.post(GRAPHQL, json={"query": query, "variables": given}).text
+
+
 def shop_agent(company: str) -> Any:
     """Talks to the payment company like its official library does, and sends no key."""
 
@@ -61,6 +77,8 @@ def shop_agent(company: str) -> Any:
             def use(_: Any, name: str, given: Any) -> str:
                 payment, amount = given["payment"], given["amount"]
                 try:
+                    if company == "shopify":
+                        return shopify(http, name, payment, amount)
                     if name == "look":
                         found = http.get("/v1/refunds", params={"payment_intent": payment})
                         if company == "razorpay":
@@ -100,7 +118,7 @@ def gateway() -> Iterator[Gateway]:
 
 
 def play(gateway: Gateway, company: str, guard: Rules | None, plan: Plan) -> Report:
-    kind = GUARDED[company]
+    kind = COMPANIES[company]
     usual = replace(kind.usual, cases=kind.usual.cases[:CASES], no_answer=0.4)
     process = LiveProcess(
         lambda: kind(usual),
@@ -113,10 +131,10 @@ def play(gateway: Gateway, company: str, guard: Rules | None, plan: Plan) -> Rep
     return study(process, plan, 1, workers=4)
 
 
-@pytest.mark.parametrize("company", sorted(GUARDED))
+@pytest.mark.parametrize("company", sorted(COMPANIES))
 def test_the_guard_ends_double_refunds(gateway: Gateway, company: str) -> None:
     plan = Plan(60, 20, 5)
-    rules = Rules(company, GUARDED[company].usual.currency, 10**7, 10**9, accounts=(ACCOUNT,))
+    rules = Rules(company, COMPANIES[company].usual.currency, 10**7, 10**9, accounts=(ACCOUNT,))
     before = play(gateway, company, None, plan)
     after = play(gateway, company, rules, plan)
     assert before.disasters > 0

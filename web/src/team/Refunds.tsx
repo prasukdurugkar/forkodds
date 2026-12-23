@@ -488,6 +488,21 @@ client.post("/v1/payouts", json={
     "mode": "IMPS", "purpose": "payout", "reference_id": invoice,
 }, headers={"X-Payout-Idempotency": invoice})`;
   }
+  if (company === "Shopify") {
+    return `client = httpx.Client(base_url="${here}", headers={"X-Shopify-Access-Token": "${key}"})
+
+money = {"orderId": order, "gateway": gateway, "kind": "REFUND", "amount": "24.00"}
+client.post("/admin/api/2026-10/graphql.json", json={
+    "query": """mutation ($input: RefundInput!, $key: String!) {
+      refundCreate(input: $input) @idempotent(key: $key) {
+        refund { id } userErrors { message }
+      }
+    }""",
+    "variables": {"key": ticket, "input": {
+        "orderId": order, "note": f"claim: {ticket}", "transactions": [money],
+    }},
+})`;
+  }
   return company === "Stripe"
     ? `stripe.api_key = "${key}"
 stripe.api_base = "${here}"

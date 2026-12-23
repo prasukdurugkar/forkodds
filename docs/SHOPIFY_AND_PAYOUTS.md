@@ -107,4 +107,4 @@ Your agent then sends its GraphQL to `{SHOPIFY_URL}/admin/api/2026-10/graphql.js
 - Shopify doesn't publish the wording for a missing key or for a refund that is too high. Those two texts are not from its documentation.
 - Shopify's own MCP server doesn't let an AI refund or cancel anything. So the tools for an AI that ForkOdds runs itself are ours.
 
-This follows the public documentation of [Razorpay](https://razorpay.com/docs/api/x/payouts) and [Shopify](https://shopify.dev/docs/api/admin-graphql/latest/mutations/refundCreate), as read in December 2026. Neither company made or checked this. [The guard](GUARD.md#payouts) can stand in front of real payouts, but not in front of Shopify.
+This follows the public documentation of [Razorpay](https://razorpay.com/docs/api/x/payouts) and [Shopify](https://shopify.dev/docs/api/admin-graphql/latest/mutations/refundCreate), as read in December 2026. Neither company made or checked this. [The guard](GUARD.md) can stand in front of real [payouts](GUARD.md#payouts) and a real [Shopify](GUARD.md#shopify).

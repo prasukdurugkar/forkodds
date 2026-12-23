@@ -121,6 +121,7 @@ class Team:
         if self.guard:
             anything = ["GET", "POST", "PUT", "PATCH", "DELETE"]
             routes.append(Route("/v1/{path:path}", self.guard.door, methods=anything))
+            routes.append(Route("/admin/api/{path:path}", self.guard.door, methods=anything))
             routes.append(Route("/refunds.csv", self._open(self.refund_log)))
         if self.guard and self.guard.demo:
             routes.append(Route(f"/demo/{self.demo_code}", self.enter_demo))

@@ -186,6 +186,11 @@ class _Shop:
         return self.shape(found) if found else None
 
     def node(self, id: str) -> dict[str, Any] | None:
+        if "/Refund/" in id:
+            order, _ = self.tool("get_order", order=id)
+            mine = [each for each in (order or {}).get("refunds", []) if each["id"] == id]
+            shaped = lambda info: self.shape(order) if order else None  # noqa: E731
+            return {"__typename": "Refund", **_refund(mine[0], shaped)} if mine else None
         found = self.order(id) if "/Order/" in id else None
         return {"__typename": "Order", **found} if found else None
 

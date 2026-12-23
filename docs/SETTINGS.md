@@ -114,7 +114,7 @@ Each except `most_undone` is also an option of `forkodds test`, which wins over 
 
 ## [guard]
 
-Keeps your real agent from refunding twice, and asks a person when something looks unusual. Used by `forkodds guard`, and by `forkodds test` if your agent refunds through the pretend Stripe or Razorpay. See [GUARD.md](GUARD.md).
+Keeps your real agent from refunding twice, and asks a person when something looks unusual. Used by `forkodds guard`, and by `forkodds test` if your agent refunds through one of the pretend companies. See [GUARD.md](GUARD.md).
 
 ## [team]
 

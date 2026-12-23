@@ -4,7 +4,19 @@ FORKODDS_TEAM_TOKEN=your token`})]}),m.jsxs(`li`,{children:[m.jsx(`h2`,{children
 client.post("/v1/payouts", json={
     "account_number": account, "fund_account_id": person, "amount": paise, "currency": "INR",
     "mode": "IMPS", "purpose": "payout", "reference_id": invoice,
-}, headers={"X-Payout-Idempotency": invoice})`:e===`Stripe`?`stripe.api_key = "${t}"
+}, headers={"X-Payout-Idempotency": invoice})`:e===`Shopify`?`client = httpx.Client(base_url="${n}", headers={"X-Shopify-Access-Token": "${t}"})
+
+money = {"orderId": order, "gateway": gateway, "kind": "REFUND", "amount": "24.00"}
+client.post("/admin/api/2026-10/graphql.json", json={
+    "query": """mutation ($input: RefundInput!, $key: String!) {
+      refundCreate(input: $input) @idempotent(key: $key) {
+        refund { id } userErrors { message }
+      }
+    }""",
+    "variables": {"key": ticket, "input": {
+        "orderId": order, "note": f"claim: {ticket}", "transactions": [money],
+    }},
+})`:e===`Stripe`?`stripe.api_key = "${t}"
 stripe.api_base = "${n}"
 
 stripe.Refund.create(payment_intent=payment, amount=amount, metadata={"claim": ticket})`:`client = razorpay.Client(

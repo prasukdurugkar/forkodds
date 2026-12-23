@@ -1,6 +1,7 @@
 # Tests agent.py with a pretend Stripe. No money moves, and no Stripe account is needed.
 # Install what it uses with: pip install openai-agents stripe
 # Put your OpenAI key in FORKODDS_SERVER_KEY, and run this in this folder: forkodds test
+# A first look with 5 runs, in about a minute: forkodds test --runs 5 --repeats 0
 
 [job]
 world = "stripe"

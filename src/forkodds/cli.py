@@ -187,7 +187,7 @@ def _parser() -> argparse.ArgumentParser:
         "--demo",
         nargs="?",
         const="razorpay",
-        choices=["razorpay", "stripe", "razorpay-payouts"],
+        choices=["razorpay", "stripe", "razorpay-payouts", "shopify"],
         help="try it with a pretend company: no key, no money",
     )
     team = commands.add_parser("team", help="run the dashboard that a team shares")

@@ -22,7 +22,6 @@ from dataclasses import replace
 from typing import Literal
 
 from forkodds.guard.companies import (
-    MOST_LISTED,
     Answer,
     Asked,
     BadRequest,
@@ -96,6 +95,10 @@ class Guard:
                 if method == "GET" and self.company.may_read(path):
                     return self._read(path, query, headers)
                 if method == "POST" and self.company.creates.fullmatch(path):
+                    kind = headers.get("content-type", "")
+                    if (question := self.company.looks(body, kind)) is not None:
+                        call = Call(method, path, query, question, "application/json")
+                        return self._ask(call) or self._unreachable()
                     if self.rules.only_watch:
                         return self._watch(agent, Call(method, path, query, body), headers)
                     return self._refund(agent, self._asked(path, query, body, headers))
@@ -154,7 +157,7 @@ class Guard:
                 entries = self._corrected(entries, listed)
             if earlier := _repeated(entries, asked, payment):
                 self.ledger.repeated(earlier, agent)
-                return self._about(earlier, "repeat")
+                return self._about(earlier, "repeat", asked)
             if listed is None:
                 return self._unreachable()
             payment = self._with(payment, listed, asked)
@@ -171,7 +174,7 @@ class Guard:
                 self._call_for_help(entry)
                 return self._about(entry, "waiting")
             entry = self._find_out(entry, first=True)
-            return self._about(entry, "sent" if entry.state == "done" else "refused")
+            return self._about(entry, "sent" if entry.state == "done" else "refused", asked)
 
     def _enter(
         self, agent: str, asked: Asked, payment: Payment, amount: int, taken: Collection[str]
@@ -312,6 +315,7 @@ class Guard:
             if attempt and not self._left():
                 break
             answer = self._ask(create)
+            answer = self.company.read_answer(answer) if answer else None
             outcome = self._judge(answer)
             if answer and (place := self.company.holds(answer)):
                 return self._give_up(
@@ -513,11 +517,12 @@ class Guard:
             asked.amount is None, asked.claim, asked.more, "sending", why, agent, watched=True,
         )  # fmt: skip
         answer = self._ask(raw)
-        outcome = self._judge(answer)
-        if outcome == "unknown" or answer is None:
+        read = self.company.read_answer(answer) if answer else None
+        outcome = self._judge(read)
+        if outcome == "unknown" or read is None:
             self.ledger.move(entry, "unknown", "saw no clear answer. It only watches")
         else:
-            self._end(entry, "done" if outcome == "done" else "refused", answer)
+            self._end(entry, "done" if outcome == "done" else "refused", read)
         return answer or self._lost()
 
     # Asking the company.
@@ -547,6 +552,8 @@ class Guard:
             return answer  # Such as: there is no such payment.
         try:
             return self.company.read_payment(answer.body)
+        except BadRequest as problem:
+            return self._say(str(problem), "bad_request", 400)
         except (KeyError, TypeError, ValueError, AttributeError):
             return self._unreachable()
 
@@ -566,10 +573,15 @@ class Guard:
 
     # Answers.
 
-    def _about(self, entry: Entry, did: str) -> Answer:
+    def _about(self, entry: Entry, did: str, asked: Asked | None = None) -> Answer:
         """What the agent gets to hear about a refund."""
         if entry.state in ("done", "refused") and entry.answer:
-            return Answer(entry.answer["status"], entry.answer["body"], {MARK: did})
+            status, kept = entry.answer["status"], entry.answer["body"]
+            if asked is None or not asked.wanted or (status >= 300 and "userErrors" not in kept):
+                return Answer(200 if asked and asked.wanted else status, kept, {MARK: did})
+            show = self.company.show(kept, asked) if entry.state == "done" else None
+            shown = self._ask(show) if show else None
+            return Answer(200, self.company.reply(kept, shown, asked), {MARK: did})
         if entry.state == "done":
             return self._say(
                 f"This {self.company.thing} was already made. Nothing was sent.",
@@ -654,7 +666,7 @@ class Guard:
                 float(str(refund.get("created_at") or 0)), self.company.claim_of(refund), asked
             )
         )
-        crowded = len(listed) >= MOST_LISTED
+        crowded = len(listed) >= self.company.most
         return replace(payment, refunds=tuple(close), known=tuple(_numbers(moved)), crowded=crowded)
 
     def _again(self, entry: Entry) -> Entry:

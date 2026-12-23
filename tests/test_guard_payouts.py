@@ -19,7 +19,7 @@ from forkodds.guard.demo import Demo
 from forkodds.guard.rules import read_rules
 from forkodds.guard.service import Service
 from forkodds.world import WorldError
-from forkodds.worlds import GUARDED
+from forkodds.worlds import COMPANIES
 from forkodds.worlds.payments.payouts import ACCOUNT, RazorpayPayouts
 
 DAY = 86_400
@@ -29,7 +29,7 @@ class Payer(Shop):
     """A guard in front of a pretend RazorpayX, with ways to pay like an agent does."""
 
     def __init__(self, path: Path | None = None, **more: Any) -> None:
-        kind = GUARDED["razorpay-payouts"]
+        kind = COMPANIES["razorpay-payouts"]
         self.agent_keys = random.Random(5)
         super().__init__("razorpay-payouts", path, **{"accounts": (ACCOUNT,), **more}, kind=kind)
 

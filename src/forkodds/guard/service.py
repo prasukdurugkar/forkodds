@@ -3,11 +3,12 @@
 import base64
 import csv
 import io
+import math
 import os
 import sys
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
@@ -24,14 +25,59 @@ from forkodds.guard.companies import Answer, Call, Company
 from forkodds.guard.demo import Demo
 from forkodds.guard.ledger import Entry, Ledger
 from forkodds.guard.rules import Rules, read_keys, show
+from forkodds.guard.shopify import Shopify
 from forkodds.world import WorldError
 
 MAX_BODY = 100_000
 """In bytes. A refund is small."""
 AT_ONCE = 60
 """Requests of agents that are worked on at the same time."""
+NEW_KEY = 3600
+"""In seconds. How long before the end of a key the guard asks for a new one."""
 LONGEST = 15
 """In seconds. No request to the company takes longer."""
+
+
+class _ShopifyKey(httpx.Auth):
+    """Puts the key on each request. Newer Shopify apps get one that lasts for 24 hours, so this
+    asks for the next one in time."""
+
+    requires_response_body = True
+
+    def __init__(self, keys: Mapping[str, str], now: Callable[[], float] = time.time) -> None:
+        self._keys, self._now = keys, now
+        self._key = keys.get("SHOPIFY_ACCESS_TOKEN", "")
+        self._until = math.inf if self._key else 0.0
+        self._lock = threading.Lock()
+
+    def sync_auth_flow(
+        self, request: httpx.Request
+    ) -> Generator[httpx.Request, httpx.Response, None]:
+        with self._lock:
+            if self._now() > self._until:
+                answer = yield httpx.Request(
+                    "POST",
+                    request.url.copy_with(path="/admin/oauth/access_token", query=None),
+                    data={
+                        "grant_type": "client_credentials",
+                        "client_id": self._keys["SHOPIFY_CLIENT_ID"],
+                        "client_secret": self._keys["SHOPIFY_CLIENT_SECRET"],
+                    },
+                    headers={"Accept": "application/json"},
+                    extensions=request.extensions,
+                )
+                answer.read()
+                try:
+                    given = answer.json()
+                    self._key = str(given["access_token"])
+                    self._until = self._now() + float(given["expires_in"]) - NEW_KEY
+                except (ValueError, KeyError, TypeError):
+                    self._key = ""  # Shopify then says no, and nothing is sent.
+            key = self._key
+        request.headers["X-Shopify-Access-Token"] = key
+        answer = yield request
+        if answer.status_code == 401 and self._until != math.inf:
+            self._until = 0.0
 
 
 class RealCompany:
@@ -40,7 +86,7 @@ class RealCompany:
     def __init__(self, company: Company, keys: Mapping[str, str], address: str = "") -> None:
         self._http = httpx.Client(
             base_url=address or company.address,
-            auth=company.authorization(keys),
+            auth=_ShopifyKey(keys) if isinstance(company, Shopify) else company.authorization(keys),
             headers={"User-Agent": f"forkodds-guard/{version('forkodds')}"},
             limits=httpx.Limits(max_connections=AT_ONCE),
         )
@@ -113,7 +159,12 @@ class Service:
         send = send or (demo.company if demo else None)
         if send is None:
             keys = read_keys(self.company)
-            self.test_key = "_test_" in keys[self.company.key_names[0]]
+            if not (rules.address or self.company.address):
+                raise WorldError(
+                    "Add the address of your shop under [guard] in the settings file, such as "
+                    'address = "https://your-shop.myshopify.com".'
+                )
+            self.test_key = "_test_" in next(iter(keys.values()))
             send = RealCompany(self.company, keys, rules.address)
         self.ledger = Ledger(path)
         self.guard = Guard(rules, self.ledger, send, tell or Messenger(rules))
@@ -142,6 +193,7 @@ class Service:
             return f"{name} can't be reached from here."
         if answer.status in (401, 403):
             return f"{name} doesn't accept the key in {self.company.key_names[0]}."
+        answer = self.company.read_answer(answer)
         return "" if answer.status < 300 else f"{name} answered with status {answer.status}."
 
     def _keep_checking(self) -> None:
@@ -155,7 +207,7 @@ class Service:
 
     async def door(self, request: Request) -> Response:
         # In a thread, because the database may be busy, and nobody else should wait for that.
-        key = _key(request.headers.get("Authorization", ""))
+        key = _key(request.headers.get(self.company.agent_key_header, ""))
         agent = await anyio.to_thread.run_sync(self.ledger.agent, key)
         if agent is None:
             text = "This key doesn't work here. Use a key that your ForkOdds page made for agents."
@@ -248,7 +300,7 @@ class Service:
         earlier = self.ledger.of_payment(entry.company, entry.account, entry.payment)
         return kept | {
             "money": show(entry.amount, entry.currency),
-            "about": str(entry.more.get("narration") or ""),
+            "about": self.company.about(entry.more),
             "refund": ((entry.answer or {}).get("body") or {}).get("id", ""),
             "earlier": [
                 {
@@ -301,6 +353,8 @@ class Service:
 
 def _key(header: str) -> str:
     """The agent's key, wherever the company's own library puts it."""
+    if header.startswith("fg_"):
+        return header.strip()
     kind, _, sent = header.partition(" ")
     if kind.lower() == "bearer":
         return sent.strip()

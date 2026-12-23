@@ -15,15 +15,16 @@ from forkodds.gateway import ToolAnswer, ToolRequest, call_api, read_body
 from forkodds.guard import MARK, CannotDecide, Guard
 from forkodds.guard.companies import Answer, Call
 from forkodds.guard.rules import Rules, show
-from forkodds.worlds import GUARDED
+from forkodds.worlds import COMPANIES
 from forkodds.worlds.payments.payouts import ACCOUNT, RazorpayPayouts
+from forkodds.worlds.payments.shopify import GATEWAY, Shopify
 
 
 class PretendCompany:
     """Answers the guard like the real company would. It can be told to stay silent once."""
 
     def __init__(self, company: str) -> None:
-        kind = GUARDED[company]
+        kind = COMPANIES[company]
         self.world = kind(replace(kind.usual, no_answer=0))
         self.silent = False
         """The next refund goes through, but its answer gets lost."""
@@ -60,7 +61,7 @@ class PretendCompany:
 
 def rules_for(company: str) -> Rules:
     """Small enough that one of the pretend customers needs a person."""
-    usual = GUARDED[company].usual
+    usual = COMPANIES[company].usual
     owed = sorted(case.refund for case in usual.cases)
     above = _round_up(owed[-2])
     ask_above = above if above < owed[-1] else owed[-2]
@@ -126,6 +127,12 @@ class Demo:
             call = self._kind.create(payment, amount, more, str(uuid.uuid4()))
             body = {k: v for k, v in json.loads(call.body).items() if k != "notes"}
             return self._kind.on_account(replace(call, body=json.dumps(body).encode()), ACCOUNT)
+        if isinstance(self.company.world, Shopify):
+            order = self.company.world.order(payment)
+            money = {"amount": f"{amount / 100:.2f}", "gateway": GATEWAY, "kind": "REFUND"}
+            given = {"orderId": order["id"], "transactions": [{**money, "orderId": order["id"]}]}
+            number = order["id"].rpartition("/")[2]
+            return self._kind.create(number, amount, {"input": given}, str(uuid.uuid4()))
         call = self._kind.create(payment, amount, {}, "")
         return replace(call, body=_without_notes(call), headers={})
 
@@ -133,10 +140,12 @@ class Demo:
         name = self._kind.name
         if answer is None:
             return f"{name} gave no answer. The agent can't know whether the money went out."
+        answer = self._kind.read_answer(answer)
         if answer.status < 300:
             thing = self._kind.thing.capitalize()
             return f"{thing} {answer.body.get('id', '')} of {self._amount(answer)}."
-        problem = answer.body.get("error") or {}
+        problems = answer.body.get("errors") or answer.body.get("userErrors") or [{}]
+        problem = answer.body.get("error") or problems[0]
         return str(problem.get("message") or problem.get("description") or "It was turned down.")
 
     def _amount(self, answer: Answer) -> str:

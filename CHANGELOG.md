@@ -3,6 +3,8 @@
 ## Next
 
 - New: the guard also stands in front of payouts through RazorpayX: `company = "razorpay-payouts"`. The same invoice is never paid twice, one person isn't paid once by bank and once by UPI, and next week's pay goes out without a question. Try it with `forkodds guard --demo razorpay-payouts`.
+- New: the guard for Shopify: `company = "shopify"`. It reads the GraphQL that your agent writes, lets questions and refunds through, and nothing else that changes something. Try it with `forkodds guard --demo shopify`.
+- The settings of the examples name a first look that takes about a minute: `forkodds test --runs 5 --repeats 0`.
 
 ## 0.4.0
 

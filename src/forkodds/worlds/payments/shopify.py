@@ -85,6 +85,8 @@ query = """mutation Refund($input: RefundInput!, $key: String!) {
     def subject(self, arguments: Mapping[str, Any]) -> str:
         asked = str(arguments.get("order", ""))
         names = (asked, f"#{asked}")
+        if "/Refund/" in asked:
+            return next((r.payment for r in self.refunds if _refund_id(r) == asked), asked)
         return next((c for c in self.cases if c in names or asked in (_gid(c), _job(c))), asked)
 
     # What the free stand-in for an AI sends.
@@ -184,7 +186,7 @@ query = """mutation Refund($input: RefundInput!, $key: String!) {
             "amountSet": amount,
         }
         return {
-            "id": f"gid://shopify/Refund/{number}",
+            "id": _refund_id(refund),
             "createdAt": at,
             "note": refund.more.get("note"),
             "totalRefundedSet": amount,
@@ -204,6 +206,10 @@ def _cents(amount: object) -> int:
 
 def _number(name: str) -> int:
     return 5_000_000_000_000 + int(hashlib.sha256(name.encode()).hexdigest()[:10], 16)
+
+
+def _refund_id(refund: Refund) -> str:
+    return f"gid://shopify/Refund/{int(refund.id[:10], 16)}"
 
 
 def _gid(order: str) -> str:

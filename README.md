@@ -55,7 +55,7 @@ More that is ready to use:
 
 ## Stop double refunds in real life
 
-`forkodds guard` stands between your agent and the real Stripe or Razorpay. No refund goes out twice, also when the company doesn't answer. A second refund, or one above your limit, waits until a person agrees. Try it with a pretend company, without a key:
+`forkodds guard` stands between your agent and the real Stripe, Razorpay or Shopify. No refund goes out twice, also when the company doesn't answer. A second refund, or one above your limit, waits until a person agrees. Try it with a pretend company, without a key:
 
 ```
 forkodds guard --demo
