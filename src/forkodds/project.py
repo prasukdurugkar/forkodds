@@ -6,17 +6,22 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from forkodds.agent import AgentProcess, Model
 from forkodds.files import load_agent, load_function, load_world
-from forkodds.models import connect
+from forkodds.models import PRETEND, connect
 from forkodds.models.chat import FunctionModel
 from forkodds.scenario import ScenarioWorld, read_scenario
 from forkodds.settings import Section, read_toml
 from forkodds.study import Plan
 from forkodds.world import World, WorldError
+from forkodds.worlds import PAYMENTS
+from forkodds.worlds.payments import PaymentCompany
+from forkodds.worlds.payments.robot import careless
+from forkodds.worlds.payments.shop import read_shop
 
 SETTINGS = "forkodds.toml"
 DEFAULT_AI = "claude-haiku-5-5"
@@ -103,10 +108,15 @@ class Project:
 
 def read_project(file: Path) -> Project:
     root = read_toml(file)
-    root.only("job", "agent", "test", "team", "tools", "cases")
+    root.only("job", "agent", "test", "team", "tools", "cases", "payments")
     job = root.section("job")
     make_world: Callable[[], World]
-    if "world" in job:
+    if job.raw("world", None) in PAYMENTS:
+        company = PAYMENTS[job.text("world")]
+        shop = read_shop(root, job, company)
+        name = company(shop).title
+        make_world = partial(company, shop)
+    elif "world" in job:
         path, _, wanted = job.text("world").rpartition(".py")
         make_world = load_world(f"{file.parent / (path + '.py')}{wanted}")
         name = job.text("name", make_world().title)
@@ -248,6 +258,10 @@ def open_agent(project: Project, instructions: str | None = None) -> Iterator[Ag
         if ".py" in agent.target:
             model: Model = load_agent(str(project.folder / agent.target))
             yield _process(project, model, instructions)
+            return
+        example = project.make_world()
+        if agent.target == PRETEND and isinstance(example, PaymentCompany):
+            yield _process(project, careless(example), None)
             return
         with connect(agent.target, agent.url, agent.effort, agent.temperature) as model:
             yield _process(project, model, instructions)

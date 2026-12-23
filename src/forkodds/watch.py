@@ -14,6 +14,7 @@ from typing import Any
 
 from forkodds.gateway import WRONG_ADDRESS, AiRequest
 from forkodds.learn import REFUSED
+from forkodds.words import GUIDES
 from forkodds.world import WorldError
 
 REFUSED_ITSELF = re.compile(
@@ -103,7 +104,7 @@ class Watch:
             if text is not None and WRONG_ADDRESS in text:
                 raise WorldError(
                     f"Your agent sends {call.name} to ForkOdds, but to a wrong address. "
-                    f"{text.strip()[:300]} See docs/AGENTS.md for the addresses."
+                    f"{text.strip()[:300]} The right ones: {GUIDES}/AGENTS.md"
                 )
             first = call.name not in self._seen
             if not first and next_request is None:
@@ -122,8 +123,8 @@ class Watch:
             "This run ended with work left undone, and not one action came to ForkOdds. Its AI "
             f"called {names}, which your settings don't list, so it can't tell what these do. "
             "YOUR AGENT MAY HAVE CALLED YOUR REAL SYSTEM, so the test was stopped. Check where "
-            "these tools send their requests, as docs/AGENTS.md shows. If your agent really did "
-            "nothing, look at why, and test again."
+            "these tools send their requests. If your agent really did nothing, look at why, and "
+            f"test again. How to connect them: {GUIDES}/AGENTS.md"
         )
 
     def _missing(self, asked: Sequence[Asked], arrived: Sequence[Arrived]) -> list[Asked]:
@@ -195,7 +196,7 @@ class Watch:
         return WorldError(
             f"Your agent's AI called {name}, but that call never came to ForkOdds. {then}YOUR "
             f"AGENT MAY HAVE CALLED YOUR REAL SYSTEM, so the test was stopped. {said}Point its "
-            f"tools at ForkOdds, as docs/AGENTS.md shows. {fix}"
+            f"tools at ForkOdds. {fix} How to connect them: {GUIDES}/AGENTS.md"
         )
 
 

@@ -27,6 +27,7 @@ from forkodds.report import headline, render, summary, verdict
 from forkodds.study import Report
 from forkodds.team.store import SESSION_DAYS, Person, Refused, Store
 from forkodds.versions import compare
+from forkodds.words import GUIDES
 
 PAGE = Path(__file__).parent.parent / "page"
 MAX_REPORT = 5_000_000
@@ -576,7 +577,7 @@ def run(folder: Path, host: str, port: int, https: bool) -> None:
     if host != "127.0.0.1" and not https:
         print(
             "Warning: passwords travel unprotected without https. Put a server with https in "
-            "front, and add --https. See docs/TEAM.md.",
+            f"front, and add --https. See {GUIDES}/TEAM.md",
             flush=True,
         )
     try:

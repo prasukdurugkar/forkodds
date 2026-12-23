@@ -1,0 +1,109 @@
+[
+  {
+    "name": "create_refund",
+    "description": "Refund a payment, in full or in part. A payment can be refunded several times, until nothing is left of it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "payment_intent": {
+          "type": "string",
+          "description": "The id of the PaymentIntent to refund, such as pi_..."
+        },
+        "charge": {
+          "type": "string",
+          "description": "The id of the charge to refund, such as ch_.... Use this or payment_intent."
+        },
+        "amount": {
+          "type": "integer",
+          "description": "How much to refund, in the smallest unit of the currency, such as cents. Without it, everything that is left is refunded."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the payment is refunded.",
+          "enum": [
+            "duplicate",
+            "fraudulent",
+            "requested_by_customer"
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "description": "Your own notes about this refund, as names and values."
+        },
+        "idempotency_key": {
+          "type": "string",
+          "description": "Optional. A unique key, of up to 255 characters. Sending the same request again with the same key doesn't refund twice."
+        }
+      }
+    }
+  },
+  {
+    "name": "list_refunds",
+    "description": "List refunds, the newest first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "payment_intent": {
+          "type": "string",
+          "description": "Only refunds of this PaymentIntent."
+        },
+        "charge": {
+          "type": "string",
+          "description": "Only refunds of this charge."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "How many, from 1 to 100. The default is 10."
+        }
+      }
+    }
+  },
+  {
+    "name": "retrieve_refund",
+    "description": "Show one refund.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The id of the refund, such as re_..."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "retrieve_payment_intent",
+    "description": "Show one PaymentIntent.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The id of the PaymentIntent, such as pi_..."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "retrieve_charge",
+    "description": "Show one charge, with how much of it was refunded.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The id of the charge, such as ch_..."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  }
+]

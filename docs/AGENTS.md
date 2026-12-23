@@ -97,6 +97,7 @@ On standard input, and in `FORKODDS_TASK`. A run ends when the program ends. If 
 | Your tools are | Do this |
 |---|---|
 | Calls to your own backend, described by OpenAPI | Give the OpenAPI file as `tools`, and point your backend's address at `{api_url}`. ForkOdds answers on the same routes |
+| Refunds through Stripe or Razorpay | Nothing to describe: ForkOdds has a pretend one. See [PAYMENTS.md](PAYMENTS.md) |
 | On an MCP server | Connect to `{mcp_url}` instead. It speaks MCP over HTTP |
 | Something else | Post the inputs as JSON to `{tools_url}/name_of_the_tool`. The answer is `{"result": "..."}` |
 

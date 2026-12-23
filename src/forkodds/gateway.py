@@ -4,6 +4,7 @@ Each run of the agent gets its own web address. The agent sends its AI requests 
 its tools there. ``live.py`` decides what every answer is.
 """
 
+import base64
 import itertools
 import json
 import os
@@ -211,22 +212,36 @@ class _Handler(BaseHTTPRequestHandler):
             return
         parts = urlsplit(self.path)
         found = re.fullmatch(r"/run/([\w-]+)(/.*)?", parts.path)
-        session = self._find(found[1]) if found else None
-        if session is None or found is None:
+        token, path = (found[1], found[2] or "/") if found else (self._token(), f"/api{parts.path}")
+        session = self._find(token)
+        if session is None:
             self._json({"error": {"message": "This run is over, or never existed."}}, 410)
             return
         try:
-            body = json.loads(sent) if sent.strip() else {}
+            if _is_form(self.headers):
+                body: Any = _from_form(sent.decode())
+            else:
+                body = json.loads(sent) if sent.strip() else {}
         except ValueError:
             self._json({"error": {"message": "The request is not valid JSON."}}, 400)
             return
         try:
-            self._route(method, found[2] or "/", parts.query, body, session)
+            self._route(method, path, parts.query, body, session)
         except Closed:
             # A status that no client library tries again.
             self._json({"error": {"message": "ForkOdds has ended this run."}}, 410)
         except OSError:
             self.close_connection = True  # The agent was stopped while it waited.
+
+    def _token(self) -> str:
+        """The run, from the API key. Some libraries take a host, but no address with a path."""
+        kind, _, sent = self.headers.get("Authorization", "").partition(" ")
+        if kind.lower() == "basic":
+            try:
+                sent = base64.b64decode(sent).decode().partition(":")[0]
+            except ValueError:
+                return ""
+        return sent.strip().partition("test_")[2]
 
     def _read_body(self) -> bytes:
         """Read a request, whether its length is announced or it comes in chunks."""
@@ -288,10 +303,18 @@ class _Handler(BaseHTTPRequestHandler):
                 continue
             schema = (tool.given or {}).get("properties") or {}
             sent = {key: self.headers[key] for key in schema if key in self.headers}
+            sent |= {key: self.headers[h] for h, key in tool.headers.items() if h in self.headers}
             sent |= inputs | dict(parse_qsl(query))
+            sent |= body if _is_form(self.headers) else {}  # All text, like the address.
             arguments = {key: _from_text(value, schema.get(key, {})) for key, value in sent.items()}
-            arguments |= body if isinstance(body, Mapping) else {}
+            arguments |= body if isinstance(body, Mapping) and not _is_form(self.headers) else {}
             answer = session.ask(ToolRequest(tool.name, arguments))
+            if tool.errors and answer.outcome == "no_answer":
+                self.close_connection = True  # What a lost answer looks like to a real library.
+                return
+            if tool.errors and answer.outcome:
+                self._json(*tool.errors(answer.output))
+                return
             try:
                 output = json.loads(answer.output)
             except ValueError:
@@ -374,8 +397,24 @@ def _match(route: tuple[str, str] | None, method: str, path: str) -> dict[str, s
     return inputs
 
 
-def _from_text(value: str, schema: Mapping[str, Any]) -> Any:
-    if schema.get("type") in ("number", "integer", "boolean"):
+def _is_form(headers: Any) -> bool:
+    return "x-www-form-urlencoded" in (headers.get("Content-Type") or "")
+
+
+def _from_form(sent: str) -> dict[str, Any]:
+    """Read a web form. ``metadata[order]=7`` is one part of an object called metadata."""
+    body: dict[str, Any] = {}
+    for key, value in parse_qsl(sent, keep_blank_values=True):
+        name, bracket, part = key.partition("[")
+        if bracket and isinstance(body.setdefault(name, {}), dict):
+            body[name][part.rstrip("]")] = value
+        else:
+            body[name] = value
+    return body
+
+
+def _from_text(value: Any, schema: Mapping[str, Any]) -> Any:
+    if isinstance(value, str) and schema.get("type") in ("number", "integer", "boolean"):
         try:
             return json.loads(value)
         except ValueError:

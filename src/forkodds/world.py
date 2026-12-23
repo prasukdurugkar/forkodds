@@ -323,6 +323,10 @@ class Tool:
     """The original JSON schema of an imported tool. It replaces ``parameters``."""
     route: tuple[str, str] | None = None
     """The method and path of a tool that came from an OpenAPI file."""
+    headers: Mapping[str, str] = field(default_factory=dict, hash=False)
+    """Headers that hold an input, such as an idempotency key, for agents that use the route."""
+    errors: Callable[[str], tuple[Any, int]] | None = field(default=None, hash=False)
+    """How a real company's API would send this error: the body and the status."""
 
     @property
     def schema(self) -> dict[str, Any]:

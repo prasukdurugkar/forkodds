@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from forkodds.toolfiles import read_tools
+from forkodds.words import GUIDES
 from forkodds.world import Tool, WorldError
+from forkodds.worlds import PAYMENTS
+from forkodds.worlds.payments import SIGNS
 
 EXAMPLE = Path(__file__).parent / "example"
 
@@ -45,10 +48,7 @@ MEANINGS = {
 
 def write_settings(file: Path, tools_file: Path | None) -> str:
     """Create the settings file and return what to tell the user."""
-    if file.suffix != ".toml":
-        raise WorldError("The settings file must end with .toml")
-    if file.exists():
-        raise WorldError(f"{file} already exists.")
+    _check_new(file)
     folder = file.parent
     if tools_file is None:
         names = ("tools.json", "instructions.txt")
@@ -86,11 +86,65 @@ def write_settings(file: Path, tools_file: Path | None) -> str:
     )
 
 
+def write_payment_settings(file: Path, company: str) -> str:
+    """The same for an agent that sends refunds through a company that ForkOdds knows."""
+    _check_new(file)
+    world = PAYMENTS[company]()
+    lines = [
+        f"# Tests an agent that sends refunds through {type(world).__name__}, with a pretend one.",
+        "# No money moves. Every setting is explained here:",
+        f"# {GUIDES}/SETTINGS.md",
+        "",
+        "[job]",
+        f"world = {_quote(company)}",
+        '# instructions = "instructions.txt"  # Your own prompt, when ForkOdds runs the AI.',
+        '# task = "Refund these: {cases}"     # The first message your agent gets.',
+        "",
+        "# Test a model first. Then connect your whole agent:",
+        f"# {GUIDES}/PAYMENTS.md",
+        "[agent]",
+        'ai = "claude-haiku-5-5"',
+        '# start = "python my_agent.py"',
+        "",
+        "[payments]",
+        "no_answer = 0.01  # How often a refund call times out. From your logs: forkodds learn",
+        "after_no_answer = { done = 1, late = 1, lost = 1 }  # What really happened then.",
+        "late_after = 3    # A late refund goes through within this many more calls.",
+        "",
+        "[test]",
+        '# at_most = "1/1000"  # The odds you accept.',
+        "max_dollars = 1",
+        "runs_a_day = 100",
+        "",
+        f"# What was paid, and what each customer should get back, in {world.shop.currency}.",
+        f"# currency, under [payments], can be: {', '.join(SIGNS)}.",
+    ]
+    for case in world.shop.cases:
+        lines += ["", "[[cases]]", f"id = {_quote(case.id)}", f"paid = {case.paid:g}"]
+        lines += [f"refund = {case.refund:g}", f"reason = {_quote(case.reason)}"]
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return (
+        f"Created {file}, with a pretend {type(world).__name__}. Nothing else is needed.\n\n"
+        "Try it for free:      forkodds test --ai pretend\n"
+        "Test a real model:    forkodds test\n"
+        f"Test your own agent:  {GUIDES}/PAYMENTS.md"
+    )
+
+
+def _check_new(file: Path) -> None:
+    if file.suffix != ".toml":
+        raise WorldError("The settings file must end with .toml")
+    if file.exists():
+        raise WorldError(f"{file} already exists.")
+
+
 def _settings(tools: Mapping[str, Tool], path: str) -> tuple[str, list[str]]:
     roles = {name: _guess(tool) for name, tool in tools.items()}
     acts = [name for name, role in roles.items() if role["does"] == "act"]
     lines = [
-        "# Settings for ForkOdds. Every setting is explained in docs/SETTINGS.md.",
+        "# Settings for ForkOdds. Every setting is explained here:",
+        f"# {GUIDES}/SETTINGS.md",
         "# CHECK marks what you have to look at.",
         "",
         "[job]",
@@ -103,7 +157,8 @@ def _settings(tools: Mapping[str, Tool], path: str) -> tuple[str, list[str]]:
         f"tools = {_quote(path)}",
         '# rates = "forkodds-rates.toml"       # Make this file from your logs: forkodds learn',
         "",
-        "# CHECK: choose one way to reach your agent. See docs/AGENTS.md.",
+        "# CHECK: choose one way to reach your agent:",
+        f"# {GUIDES}/AGENTS.md",
         "[agent]",
         'ai = "claude-haiku-5-5"               # Needs instructions.txt, with your AI\'s prompt.',
         '# ai = "bot.py:answer"',

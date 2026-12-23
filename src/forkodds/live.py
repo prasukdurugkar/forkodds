@@ -24,6 +24,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -40,6 +41,7 @@ from forkodds.gateway import (
 )
 from forkodds.randomness import Source
 from forkodds.watch import Arrived, Asked, Watch, calls_in, runs_tools_itself
+from forkodds.words import GUIDES
 from forkodds.world import CannotFork, World, WorldError, describe
 
 CLAUDE_KEY = "FORKODDS_CLAUDE_KEY"
@@ -230,7 +232,13 @@ class FunctionAgent:
 
 def fill(text: str, connection: Connection) -> str:
     """Put the addresses of a run into a setting that names them, such as {api_url}."""
-    for name, value in connection.as_dict().items():
+    parts = urlsplit(connection.url)
+    values = connection.as_dict() | {
+        "api_host": parts.hostname or "",
+        "api_port": str(parts.port or 80),
+        "api_token": parts.path.rpartition("/")[2],
+    }
+    for name, value in values.items():
         text = text.replace("{" + name + "}", value)
     return text
 
@@ -447,8 +455,8 @@ class LiveProcess(AgentProcess):
                     "the run, so your agent should only answer when its work is done."
                 )
         return (
-            f"{why} Check that it reads its AI address from {places}, or see docs/AGENTS.md. If it "
-            "did its work anyway, its AI and tools were somewhere else, and IT MAY HAVE CHANGED "
+            f"{why} Check that it reads its AI address from {places}. If it did its work anyway, "
+            "its AI and tools were somewhere else, and IT MAY HAVE CHANGED "
             "YOUR REAL SYSTEM."
         )
 
@@ -693,7 +701,7 @@ def _changed(why: str) -> WorldError:
     return CannotFork(
         "Your agent behaved differently when it was given the same answers again, so its runs "
         f"can't be forked. {why} Common causes are random ids, and AI requests "
-        "sent at the same time. See docs/AGENTS.md, or use --repeats 0 to only count."
+        f"sent at the same time. Use --repeats 0 to only count, or see {GUIDES}/AGENTS.md"
     )
 
 

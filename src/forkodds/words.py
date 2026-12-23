@@ -1,5 +1,8 @@
 """Turns numbers into plain words."""
 
+GUIDES = "https://github.com/prasukdurugkar/forkodds/blob/main/docs"
+"""Most people install the package, and then have no docs folder."""
+
 
 def one_in(odds: float) -> str:
     """Write a probability as "1 in 640"."""

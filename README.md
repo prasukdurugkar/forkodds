@@ -25,6 +25,17 @@ The test takes about 10 seconds and writes a report you can open in a browser. T
 
 `forkodds serve --ai pretend` opens a page where you build a refund robot yourself and try to make it safe.
 
+## Does your agent send refunds?
+
+ForkOdds comes with a pretend Stripe and a pretend Razorpay, so there is nothing to describe:
+
+```
+forkodds init --for stripe        # or: --for razorpay
+forkodds test --ai pretend        # free, no key
+```
+
+Then point your real agent at it. If it uses Stripe's or Razorpay's own Python library, you only change the address. [How to do it, and what the pretend ones do](https://github.com/prasukdurugkar/forkodds/blob/main/docs/PAYMENTS.md)
+
 ## Use it on your own agent
 
 **1. Describe your tools.** In your agent's folder:
@@ -112,6 +123,10 @@ This test used failures as rare as you might set them for a real shop. This is [
 | Forked runs | 2,842 | | 83, which gives about 1 in 2.6 million (range 1 in 21 million to 1 in 320,000) |
 
 The test cost $2.89 and took 67 minutes. In each of the three disasters that the report shows, Claude checked before it first paid twice. The refund was still on its way, so the check showed nothing, and Claude paid again. Take 1 in 2.6 million as a rough size: ForkOdds was checked against exact answers only down to about 1 in 100,000.
+
+### Three models, the same double refund
+
+We put Claude Haiku 5.5, Sonnet 5.6 and Opus 5.6 in the same small refund agent, with Razorpay's own library and a pretend Razorpay that often answered too late. **Each of them refunded somebody twice**, on 8 of 160 days in all. Every time, Claude looked first, saw no refund yet, and sent it again. One line of code, a key for each refund, brought that to 0 of 60 days with the same bad luck. [The numbers, and what they don't show](https://github.com/prasukdurugkar/forkodds/blob/main/docs/PAYMENTS.md#what-real-claude-did)
 
 ### An agent somebody else built
 

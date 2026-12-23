@@ -20,7 +20,7 @@ ForkOdds uses the file to build a pretend copy of your systems, and your agent w
 | `leave_out` | Tools in the list that the agent doesn't get in the test |
 | `rates` | Failure rates learned from your logs. They replace `no_answer` and `error` of the same tools. See [below](#real-failure-rates) |
 | `remind` | `false` stops ForkOdds from telling the AI about cases it left open. Only matters when ForkOdds runs the conversation |
-| `world` | A world written in Python, such as `"my_world.py"`, instead of everything else on this page except `[agent]` and `[test]` |
+| `world` | A world written in Python, such as `"my_world.py"`, instead of everything else on this page except `[agent]` and `[test]`. Or `"stripe"` or `"razorpay"`, which take `[payments]` and their own `[[cases]]`: see [PAYMENTS.md](PAYMENTS.md) |
 
 ## [tools.*]
 
@@ -87,7 +87,7 @@ Choose one. [AGENTS.md](AGENTS.md) explains each.
 | `max_replies` | all | A run is stopped after this many AI replies (80) |
 | `name` | the others | What reports call it |
 | `prices` | the others | Dollars for a million tokens: `{ read = 0.1, write = 0.5, cached = 0.01 }`, or a Claude model's name. Needed for `max_dollars` |
-| `environment` | `start` | Extra environment variables. `{api_url}`, `{tools_url}` and `{mcp_url}` are filled in |
+| `environment` | `start` | Extra environment variables. `{api_url}`, `{tools_url}` and `{mcp_url}` are filled in, and so are `{api_host}`, `{api_port}` and `{api_token}` |
 | `own_tools` | the others | Tools that never leave your agent, such as a note to itself. Not for tools that change something |
 | `own_answers` | the others | Parts of what your agent tells its AI when it refuses a call by itself. At least 8 letters each |
 | `folder` | `start` | Where the command runs |

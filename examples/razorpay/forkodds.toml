@@ -1,12 +1,12 @@
 # Tests goose, an open-source agent, with the refund tools of Razorpay's official MCP server.
-# Everything runs against the pretend Razorpay in world.py. No money moves and no Razorpay account
+# Everything runs against the pretend Razorpay that comes with ForkOdds. No money moves and no Razorpay account
 # is needed. Install goose (github.com/aaif-goose/goose), put your Claude key in FORKODDS_CLAUDE_KEY,
 # and run this from this folder: forkodds test
 #
 # To test only a model with the same tools: forkodds test --ai claude-haiku-5-5
 
 [job]
-world = "world.py"
+world = "razorpay"
 
 [agent]
 start = [

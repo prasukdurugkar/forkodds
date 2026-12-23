@@ -38,7 +38,7 @@ By Razorpay's documentation, a key that comes back with a different request is r
 
 ## What this doesn't show
 
-- How often a real Razorpay call gets no answer. The rates in [`world.py`](world.py) are made up.
+- How often a real Razorpay call gets no answer. The rates are made up.
 - That goose never pays twice. With none in 184 days, the true number could still be as high as about 1 in 60 days, even at these high failure rates.
 - Anything about other models, or other jobs.
 
@@ -58,4 +58,4 @@ To test a model with the same tools, without goose:
 forkodds test --ai claude-haiku-5-5
 ```
 
-`tools.json` is copied word for word from Razorpay's server at `fdceb9a`, under its [MIT licence](tools.LICENSE). [`world.py`](world.py) lists everything that is assumed.
+These numbers come from the first version of our pretend Razorpay, where a refund was either done or lost. The one that comes with ForkOdds now also has slow refunds, which are harder on an agent. [What it does, and what is assumed](../../docs/PAYMENTS.md)

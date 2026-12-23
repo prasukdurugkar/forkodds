@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.0
+
+- A pretend Stripe and a pretend Razorpay are built in: `forkodds init --for stripe`. Test a refund agent without describing any tools.
+- Agents that use the official `stripe` and `razorpay` libraries work by changing only the address.
+- The free pretend AI now also does refunds through Stripe and Razorpay.
+- Two new examples: a refund agent with Stripe's library, and one with Razorpay's.
+
 ## 0.1.2
 
 - An agent that tells its AI the time can now be forked. Differences in dates and times are ignored.

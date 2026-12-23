@@ -36,7 +36,8 @@ from forkodds.study import Progress, Report, study
 from forkodds.versions import Comparison, compare
 from forkodds.words import money
 from forkodds.world import World, WorldError, describe
-from forkodds.worlds import READY_MADE
+from forkodds.worlds import PAYMENTS, READY_MADE
+from forkodds.worlds.payments import PaymentCompany
 from forkodds.worlds.refunds import RefundDesk
 
 STARTER = Path(__file__).parent / "worlds" / "starter.py"
@@ -87,6 +88,9 @@ def _parser() -> argparse.ArgumentParser:
 
     init = commands.add_parser("init", help="set up ForkOdds for your own agent")
     init.add_argument("--tools", type=Path, help="your agent's tool list, in JSON, or OpenAPI")
+    init.add_argument(
+        "--for", dest="company", choices=PAYMENTS, help="your agent sends refunds through this"
+    )
     init.add_argument("--file", type=Path, default=Path(SETTINGS), help=f"where ({SETTINGS})")
     init.set_defaults(run=_init)
 
@@ -204,8 +208,13 @@ def _amount(text: str) -> float:
 
 
 def _init(arguments: argparse.Namespace) -> int:
-    from forkodds.wizard import write_settings
+    from forkodds.wizard import write_payment_settings, write_settings
 
+    if arguments.company:
+        if arguments.tools:
+            raise UsageError("--for brings its own tools. Leave out --tools.")
+        print(write_payment_settings(arguments.file, arguments.company))
+        return 0
     print(write_settings(arguments.file, arguments.tools))
     return 0
 
@@ -316,6 +325,10 @@ def _project(arguments: argparse.Namespace) -> Project:
     given = vars(arguments)
     chosen = {f.name: given[f.name] for f in fields(TestSettings) if given.get(f.name) is not None}
     test = replace(project.test, **chosen)
+    if arguments.ai == PRETEND:  # It is free, so the file's limits don't matter.
+        test = replace(
+            test, max_dollars=chosen.get("max_dollars"), max_tokens=chosen.get("max_tokens")
+        )
     if test.workers < 1:
         raise UsageError("--workers must be at least 1")
     try:
@@ -346,8 +359,12 @@ def _test(arguments: argparse.Namespace) -> int:
     project = _project(arguments)
     test = project.test
     instructions = _instructions(arguments)
-    if arguments.ai == PRETEND and not isinstance(project.make_world(), RefundDesk):
-        raise UsageError("The pretend AI only knows this: forkodds test refunds --ai pretend")
+    known = (RefundDesk, PaymentCompany)
+    if arguments.ai == PRETEND and not isinstance(project.make_world(), known):
+        raise UsageError(
+            "The pretend AI only knows some ready-made jobs, such as: "
+            "forkodds test refunds --ai pretend"
+        )
     if arguments.send:
         from forkodds.team.client import check_access
 
@@ -534,7 +551,7 @@ def _serve(arguments: argparse.Namespace) -> int:
         worlds = {re.sub(r"\W+", "-", world.title).strip("-").lower() or "world": world}
     if arguments.ai == PRETEND:
         if arguments.world and not issubclass(world, RefundDesk):
-            raise UsageError("The pretend AI only knows the refund desk.")
+            raise UsageError("On this page, the pretend AI only knows the refund desk.")
         worlds = {"refunds": RefundDesk}  # The one job it has learned.
     arguments.world = arguments.world or "refunds"
     project = _project(arguments)

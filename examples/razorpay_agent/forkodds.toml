@@ -1,0 +1,24 @@
+# Tests agent.py with a pretend Razorpay. No money moves, and no Razorpay account is needed.
+# Install what it uses with: pip install anthropic razorpay
+# Put your Claude key in FORKODDS_CLAUDE_KEY, and run this in this folder: forkodds test
+
+[job]
+world = "razorpay"
+
+[agent]
+start = "python agent.py"
+prices = "claude-haiku-5-5"
+
+[agent.environment]
+RAZORPAY_API_BASE = "{api_url}"
+RAZORPAY_KEY_ID = "rzp_test_pretend"  # Made up. The pretend Razorpay takes any key.
+RAZORPAY_KEY_SECRET = "pretend"
+
+[payments]
+no_answer = 0.01
+
+[test]
+runs = 50
+forks = 30
+repeats = 5
+max_dollars = 1
