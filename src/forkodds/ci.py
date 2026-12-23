@@ -78,6 +78,11 @@ def as_markdown(report: Report, comparison: Comparison | None, link: str = "") -
             sign = {"happens": "❌", "gone": "✅", "unclear": "⚠️"}[recheck.verdict]
             lines.append(f"| {_plain(recheck.name)} | {sign} {recheck.text} |")
         lines.append("")
+    if report.advice:
+        fix = report.advice
+        lines += [f"**How to fix this: {_plain(fix.title)}.** {_plain(fix.why)}", ""]
+        lines += [f"- {_plain(step)}" for step in fix.steps]
+        lines += ["", "```python", fix.code.replace("```", ""), "```", ""] if fix.code else [""]
     lines += [f"- {_plain(remark)}" for remark in report.remarks]
     cost = f"Tested {_plain(report.model)} for {money(report.spent, report.unit)}."
     lines += ["", f"{cost} [Full report]({link})" if link else cost]

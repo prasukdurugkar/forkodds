@@ -76,6 +76,12 @@ class Razorpay(PaymentCompany):
     title = "Refunds through Razorpay"
     usual = Shop(CASES, "INR")
     look = "fetch_multiple_refunds_for_payment"
+    safe = """\
+client.payment.refund(
+    payment_id,
+    {"amount": amount},
+    headers={"X-Refund-Idempotency": f"refund-{payment_id}-{amount}"},
+)"""
 
     def tools(self) -> Mapping[str, Tool]:
         return TOOLS

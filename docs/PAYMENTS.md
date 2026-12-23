@@ -34,6 +34,18 @@ These are few runs. They show that it happens with each of the three, not which 
 
 ## Test your own agent
 
+**The easy way: a page on your own computer.** In your agent's folder, run this and open the address it prints:
+
+```
+forkodds serve
+```
+
+Under "Test your own agent", it finds programs that use an AI and a payment company, reads their code, and says what is missing before a test. It doesn't start an agent whose code has a real payment key in it, or that can only reach the real Stripe or Razorpay. During a test, every payment setting it finds in the code or in `.env` gets a made-up value. It writes what it found to `forkodds.toml`, so `forkodds test` works from then on too. If that file is already there, the page uses it as it is.
+
+The address ends with a secret, because the page can start a program on your computer. Don't share it. It changes each time.
+
+**The same by hand:**
+
 **It uses Stripe's or Razorpay's own library.** Change only the address. Nothing else in your agent changes.
 
 | Library | Where the address goes |

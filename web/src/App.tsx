@@ -4,6 +4,7 @@ import { Command } from "./Command.tsx";
 import { DayStory } from "./DayStory.tsx";
 import type { Day, Rules } from "./desk.ts";
 import { Findings } from "./Findings.tsx";
+import { MyAgent } from "./MyAgent.tsx";
 import { Plate } from "./Plate.tsx";
 import { RealAI } from "./RealAI.tsx";
 import { Result } from "./Result.tsx";
@@ -31,8 +32,9 @@ export function App() {
       <header className="intro">
         <nav>
           <span className="brand">ForkOdds</span>
+          <a href="#my-agent">Test your agent</a>
           <a href="#findings">What it found</a>
-          <a href="#your-product">Use it on your agent</a>
+          <a href="#your-product">For teams</a>
           <a href="#robot">Try it here</a>
           <a href="#real-ai">Test a real AI</a>
           <a href={PACKAGE}>PyPI</a>
@@ -55,12 +57,13 @@ export function App() {
             </p>
           </div>
           <p className="ways">
-            <a className="button" href="#your-product">Use it on your agent</a>
+            <a className="button" href="#my-agent">Test your agent</a>
             <a href="#robot">Try it here first</a>
           </p>
         </div>
       </header>
 
+      <MyAgent />
       <Findings />
       <YourProduct />
 

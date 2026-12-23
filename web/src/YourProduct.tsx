@@ -29,7 +29,7 @@ Failed: more often than your limit of 1 in 1,000.`;
 export function YourProduct() {
   return (
     <section className="product" id="your-product">
-      <h2>Use it on your own agent</h2>
+      <h2>For teams: any agent, any tools, every release</h2>
       <p className="lead">
         Your agent stays as it is, in any language. ForkOdds stands between it and the world,
         with pretend copies of your systems. Connect it without its real addresses and keys, so that

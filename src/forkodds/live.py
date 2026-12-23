@@ -444,6 +444,8 @@ class LiveProcess(AgentProcess):
 
     def _silent(self, why: str) -> str:
         """What to do about an agent whose AI requests never came."""
+        if "ModuleNotFoundError" in why:
+            return f"{why} Install what is missing, and test again."
         places = "OPENAI_BASE_URL or ANTHROPIC_BASE_URL"
         if isinstance(self._launcher, WebhookAgent):
             places = "openai_url or anthropic_url in the request"

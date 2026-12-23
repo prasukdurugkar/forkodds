@@ -3,7 +3,7 @@
 import json
 import re
 import shutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -86,8 +86,14 @@ def write_settings(file: Path, tools_file: Path | None) -> str:
     )
 
 
-def write_payment_settings(file: Path, company: str) -> str:
-    """The same for an agent that sends refunds through a company that ForkOdds knows."""
+TRY_A_MODEL = ('ai = "claude-haiku-5-5"', '# start = "python my_agent.py"')
+
+
+def write_payment_settings(file: Path, company: str, agent: Sequence[str] = TRY_A_MODEL) -> str:
+    """The same for an agent that sends refunds through a company that ForkOdds knows.
+
+    ``agent`` holds the lines that say how to reach it.
+    """
     _check_new(file)
     world = PAYMENTS[company]()
     lines = [
@@ -100,11 +106,10 @@ def write_payment_settings(file: Path, company: str) -> str:
         '# instructions = "instructions.txt"  # Your own prompt, when ForkOdds runs the AI.',
         '# task = "Refund these: {cases}"     # The first message your agent gets.',
         "",
-        "# Test a model first. Then connect your whole agent:",
+        "# How to connect your whole agent:",
         f"# {GUIDES}/PAYMENTS.md",
         "[agent]",
-        'ai = "claude-haiku-5-5"',
-        '# start = "python my_agent.py"',
+        *agent,
         "",
         "[payments]",
         "no_answer = 0.01  # How often a refund call times out. From your logs: forkodds learn",

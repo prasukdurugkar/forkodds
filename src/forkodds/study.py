@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
+from forkodds.advice import Advice, advise
 from forkodds.agent import AgentProcess, BudgetReached, Event, ModelFailed, Run, Stopped, check
 from forkodds.estimators import (
     Climb,
@@ -175,6 +176,8 @@ class Report:
     rechecks: list[Recheck] = field(default_factory=list)
     """Disasters that were saved earlier, and how the agent does on them now."""
     stories: list[Story] = field(default_factory=list)
+    advice: Advice | None = None
+    """How to fix what went wrong, if the stories show a cause that ForkOdds knows."""
 
     @property
     def verdict(self) -> Verdict | None:
@@ -238,6 +241,7 @@ class Report:
             "levels": tuple(values["levels"]),
             "reached": tuple(values["reached"]),
             "stories": [Story(**story) for story in values["stories"]],
+            "advice": _read_advice(values.get("advice")),
             "rechecks": [Recheck(**recheck) for recheck in values.get("rechecks", [])],
             "if_failures": {
                 name: Outlook(outlook["odds"], Interval(**outlook["range"]))
@@ -254,7 +258,8 @@ class Report:
 
 @dataclass(frozen=True)
 class Progress:
-    step: Literal["ordinary", "looking", "forking"]
+    step: Literal["again", "ordinary", "looking", "forking"]
+    """``again`` plays saved failures."""
     done: int
     total: int
     outcome: Literal["fine", "problem", "loss", "disaster"] | None = None
@@ -646,6 +651,9 @@ class _Study:
         chosen += [("loss", run) for run in lossy[: 3 - len(chosen)]]
         chosen += [("ordinary", run) for run in fine[:1]]
         self.report.stories = [_story(kind, run) for kind, run in chosen]  # type: ignore[arg-type]
+        harmed = [story.events for story in self.report.stories if story.kind == "disaster"]
+        harmed = harmed or [s.events for s in self.report.stories if s.kind == "loss"]
+        self.report.advice = advise(harmed, self.process.example)
 
     def _mapper(self, step: Literal["looking", "forking"], total: int) -> "_Mapper":
         return _Mapper(self.pool, self._guard, lambda: self._tell(step, total))
@@ -711,6 +719,10 @@ def _after_no_answer(events: Sequence[Event]) -> Iterator[str]:
             yield "other"
         else:
             yield "same" if then.arguments == event.arguments else "changed"
+
+
+def _read_advice(saved: Mapping[str, Any] | None) -> Advice | None:
+    return Advice(**{**saved, "steps": tuple(saved["steps"])}) if saved else None
 
 
 def _outcome(climbed: Climb[Run]) -> str:

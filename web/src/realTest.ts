@@ -20,7 +20,28 @@ export interface Status {
 
 export type Outcome = "fine" | "problem" | "loss" | "disaster";
 
+export interface Advice {
+  title: string;
+  why: string;
+  steps: string[];
+  code: string;
+  code_for: string;
+}
+
+export interface Recheck {
+  name: string;
+  runs: number;
+  disasters: number;
+  verdict: "happens" | "gone" | "unclear";
+}
+
 export interface Finished {
+  advice: Advice | null;
+  /** Only for your own agent: how the mistakes of the last test went this time. */
+  rechecks?: Recheck[];
+  /** The answer of the last test of the same agent. */
+  before?: string | null;
+  cost?: string;
   headline: string;
   summary: string;
   remarks: string[];
@@ -28,10 +49,9 @@ export interface Finished {
 }
 
 export interface RealTest {
-  world: World;
   outcomes: Outcome[];
   /** What it is doing now, and how much of that is done. */
-  step: "ordinary" | "looking" | "forking";
+  step: "again" | "ordinary" | "looking" | "forking";
   done: number;
   total: number;
   result: Finished | null;
@@ -56,18 +76,18 @@ export function useRealTest() {
     return () => stopper.current?.abort();
   }, []);
 
-  const start = async (world: World, instructions: string, size: string) => {
+  const start = async (path: string, body: object, secret = "") => {
     const controller = new AbortController();
     stopper.current = controller;
     setRunning(true);
-    setTest({ world, outcomes: [], step: "ordinary", done: 0, total: 0, result: null, problem: null });
+    setTest({ outcomes: [], step: "ordinary", done: 0, total: 0, result: null, problem: null });
     const change = (part: (old: RealTest) => Partial<RealTest>) =>
       setTest((old) => old && { ...old, ...part(old) });
     try {
-      const response = await fetch("/api/test", {
+      const response = await fetch(path, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ world: world.id, instructions, size }),
+        headers: { "Content-Type": "application/json", "X-ForkOdds-Secret": secret },
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
       for await (const message of messages(response)) {

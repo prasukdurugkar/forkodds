@@ -1,16 +1,10 @@
 import { useState } from "react";
 import { CODE, INSTALL } from "./code.ts";
 import { Command } from "./Command.tsx";
-import { useRealTest, type Outcome, type RealTest, type Status, type World } from "./realTest.ts";
+import { Outcome } from "./Outcome.tsx";
+import { useRealTest, type Status, type World } from "./realTest.ts";
 
 const SIZES: Record<string, string> = { quick: "Quick", normal: "Normal", deep: "Deep" };
-
-const KEYS: Record<Outcome, string> = {
-  fine: "nothing went wrong",
-  problem: "another problem",
-  loss: "some harm",
-  disaster: "disaster",
-};
 
 export function RealAI() {
   const { status, test, running, start, stop } = useRealTest();
@@ -22,7 +16,7 @@ export function RealAI() {
       ) : (
         status && (
           <div className="bench">
-            <RealForm status={status} running={running} onStart={start} onStop={stop} />
+            <RealForm status={status} running={running} onStart={(world, instructions, size) => start("/api/test", { world: world.id, instructions, size })} onStop={stop} />
             {test ? (
               <Outcome test={test} />
             ) : (
@@ -151,60 +145,4 @@ function RealForm({ status, running, onStart, onStop }: FormProps) {
       )}
     </form>
   );
-}
-
-function Outcome({ test }: { test: RealTest }) {
-  const { outcomes, result, problem } = test;
-  const count = (kind: Outcome) => outcomes.filter((each) => each === kind).length;
-  return (
-    <div className="result">
-      <div className="verdict" aria-live="polite">
-        <h2 key={result?.headline ?? test.step}>{result?.headline ?? (problem ? "No answer yet" : doing(test))}</h2>
-        {!result && !problem && test.step === "forking" && (
-          <progress value={test.done} max={test.total} aria-label="Forked runs" />
-        )}
-        {problem && <p className="judgement unsafe">{problem}</p>}
-      </div>
-
-      {outcomes.length > 0 && (
-        <figure className="runs">
-          <div className="squares" aria-hidden="true">
-            {outcomes.map((kind, index) => (
-              <i key={index} className={kind} />
-            ))}
-          </div>
-          <figcaption>
-            <span>One square is one run.</span>
-            {(Object.keys(KEYS) as Outcome[]).map(
-              (kind) =>
-                count(kind) > 0 && (
-                  <span key={kind} className={`key ${kind}`}>
-                    {count(kind)} {KEYS[kind]}
-                  </span>
-                ),
-            )}
-          </figcaption>
-        </figure>
-      )}
-
-      {result && (
-        <>
-          <p className="meaning">{result.summary}</p>
-          {result.remarks.map((remark) => (
-            <p key={remark} className="note">
-              {remark}
-            </p>
-          ))}
-          <a className="button" href={result.report} target="_blank" rel="noreferrer">
-            Read the full report
-          </a>
-        </>
-      )}
-    </div>
-  );
-}
-
-function doing({ step, done, total }: RealTest): string {
-  if (step === "ordinary") return done ? `Run ${done} of ${total}` : "Starting";
-  return step === "looking" ? "Finding the risky moments" : "Playing different futures";
 }

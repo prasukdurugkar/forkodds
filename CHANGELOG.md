@@ -1,5 +1,12 @@
 # Changes
 
+## Next version
+
+- The page of `forkodds serve` can test your own agent. It finds the agent in your folder, says what is missing, and tests it with a pretend Stripe or Razorpay. If you have no agent, it makes a small one.
+- Every report says how to fix what it found: "How to fix this", with code to copy. It does so when the steps show a cause that ForkOdds knows.
+- After a change, the page plays the mistakes of the last test again with the same bad luck, and says whether they are gone.
+- `forkodds serve` also starts without a Claude key.
+
 ## 0.2.0
 
 - A pretend Stripe and a pretend Razorpay are built in: `forkodds init --for stripe`. Test a refund agent without describing any tools.

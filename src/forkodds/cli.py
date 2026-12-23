@@ -19,7 +19,7 @@ from forkodds.agent import BudgetReached, ModelFailed
 from forkodds.failures import FOLDER as FAILURES
 from forkodds.failures import SavedFailure, check_again, load_failures, save_failures
 from forkodds.files import load_world
-from forkodds.models import PRETEND, CannotConnect
+from forkodds.models import CLAUDE_KEY, PRETEND, CannotConnect
 from forkodds.project import (
     DEFAULT_AI,
     SETTINGS,
@@ -466,6 +466,9 @@ def _print_result(report: Report, comparison: Comparison | None) -> None:
         print(f"{comparison.headline}. {' '.join(comparison.reasons)}")
         if not comparison.same_setup:
             print("Note: The test itself also changed, so part of the difference may be from that.")
+    if report.advice:
+        print(f"\nHow to fix this: {report.advice.title}.\n{report.advice.why}")
+        print("The report shows the steps and the code.")
     for remark in report.remarks:
         print(f"Note: {remark}")
 
@@ -544,6 +547,11 @@ def _serve(arguments: argparse.Namespace) -> int:
     from forkodds.server import serve
 
     worlds: dict[str, type[World]] = READY_MADE
+    given = (arguments.ai, arguments.url, arguments.world, arguments.max_dollars)
+    if not any(given) and not os.environ.get(CLAUDE_KEY):
+        # The page is still useful: it finds the user's agent, and says how to add the key.
+        print(f"No {CLAUDE_KEY} found, so the refund desk on the page uses the pretend AI.")
+        arguments.ai = PRETEND
     if arguments.world:
         if arguments.world.endswith(".toml"):
             raise UsageError("This page can't test a settings file. Use: forkodds test")

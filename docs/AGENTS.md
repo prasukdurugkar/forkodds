@@ -28,7 +28,7 @@ ai = "bot.py:answer"
 ```
 
 ```python
-def answer(messages, tools):      # both in OpenAI's chat format
+def answer(messages, tools):  # both in OpenAI's chat format
     return {
         "content": "I will look up the order first.",
         "tool_calls": [

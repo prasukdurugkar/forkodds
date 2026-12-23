@@ -4,7 +4,7 @@ This wraps the desk that the exact answers were calculated for. For a world writ
 scratch, see ``cloud.py``.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from copy import copy
 from typing import Annotated, Any
 
@@ -110,6 +110,12 @@ class RefundDesk(World):
     def at_risk(self) -> float:
         return self.desk.exposed / 200
 
+    def acts(self) -> Sequence[str]:
+        return ("send_payout",)
+
+    def reference_of(self, tool: str) -> str:
+        return "idempotency_key" if tool == "send_payout" else ""
+
     def finished(self) -> bool:
         return self.desk.finished
 
@@ -148,3 +154,6 @@ class RefundDeskWithoutReferences(RefundDesk):
     def send_payout(self, order_id: str, amount_rupees: float) -> str:  # type: ignore[override]
         """Send a bank transfer to the customer of an order."""
         return super().send_payout(order_id, amount_rupees)
+
+    def reference_of(self, tool: str) -> str:
+        return ""

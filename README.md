@@ -23,11 +23,17 @@ forkodds test refunds --ai pretend
 
 The test takes about 10 seconds and writes a report you can open in a browser. The pretend AI follows fixed rules, so its true odds are known: 1 in 6,428. Expect a number near that, with a range.
 
-`forkodds serve --ai pretend` opens a page where you build a refund robot yourself and try to make it safe.
-
 ## Does your agent send refunds?
 
-ForkOdds comes with a pretend Stripe and a pretend Razorpay, so there is nothing to describe:
+ForkOdds comes with a pretend Stripe and a pretend Razorpay, so there is nothing to describe. In your agent's folder, run this and open the address it prints:
+
+```
+forkodds serve
+```
+
+The page finds your agent, says what is still missing, and tests it. You see how often a customer gets paid twice, and **how to fix it**, with code to copy. After your change, press "Test it again": the same bad luck shows whether the mistake is gone. No agent yet? The page makes a small one for you, with a real mistake in it.
+
+The same works without a page:
 
 ```
 forkodds init --for stripe        # or: --for razorpay

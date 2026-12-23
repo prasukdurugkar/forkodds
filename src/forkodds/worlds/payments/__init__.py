@@ -92,6 +92,8 @@ class PaymentCompany(World):
     create: ClassVar[str] = "create_refund"
     look: ClassVar[str]
     """The tool that shows whether a payment was refunded."""
+    safe: ClassVar[str]
+    """How to send a refund so that a second try can't pay again."""
 
     def __init__(self, shop: Shop | None = None) -> None:
         self.shop = shop or self.usual
@@ -223,6 +225,9 @@ class PaymentCompany(World):
 
     def reference_of(self, tool: str) -> str:
         return "idempotency_key" if tool == self.create else ""
+
+    def safe_code(self, tool: str) -> tuple[str, str]:
+        return self.safe, f"{type(self).__name__}'s Python library"
 
     def missing(self, luck: Mapping[str, int]) -> str:
         about = {key.split(" | ")[1] for key in luck}

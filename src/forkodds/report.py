@@ -122,6 +122,7 @@ def render(report: Report) -> str:
 {badge}
 {_rechecks(report)}
 {_stories(report)}
+{_advice(report)}
 {_ordinary(report)}
 {_forked(report)}
 {_details(report)}
@@ -157,6 +158,25 @@ def _stories(report: Report) -> str:
         return ""
     items = "".join(_story(story, first=i == 0) for i, story in enumerate(report.stories))
     return f"<section><h2>See what happened</h2>{items}</section>"
+
+
+def _advice(report: Report) -> str:
+    advice = report.advice
+    if advice is None:
+        return ""
+    steps = "".join(f"<li>{escape(step)}</li>" for step in advice.steps)
+    code = (
+        f"<h3>In {escape(advice.code_for)}</h3><pre><code>{escape(advice.code)}</code></pre>"
+        if advice.code
+        else ""
+    )
+    return (
+        f'<section class="fix"><h2>How to fix this</h2><h3>{escape(advice.title)}</h3>'
+        f"<p>{escape(advice.why)}</p><ol>{steps}</ol>{code}"
+        "<h3>Then prove it</h3><p>Run the same test again. To check this failure in every later "
+        "test too, save it with <code>forkodds save</code> and the .json file next to this "
+        "report.</p></section>"
+    )
 
 
 def _story(story: Story, first: bool) -> str:

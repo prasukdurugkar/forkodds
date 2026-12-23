@@ -219,6 +219,10 @@ class World:
         """The input of a tool that holds a random id, which protects against acting twice."""
         return ""
 
+    def safe_code(self, tool: str) -> tuple[str, str]:
+        """Code that uses the tool safely, and what it is written for. For reports."""
+        return "", ""
+
     def missing(self, luck: Mapping[str, int]) -> str:
         """A tool that saved bad luck is about, but that this world doesn't have any more."""
         tools = self.tools()

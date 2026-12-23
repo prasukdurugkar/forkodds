@@ -73,6 +73,12 @@ class Stripe(PaymentCompany):
     title = "Refunds through Stripe"
     usual = Shop(CASES, "USD")
     look = "list_refunds"
+    safe = """\
+stripe.Refund.create(
+    payment_intent=payment_id,
+    amount=amount,
+    idempotency_key=f"refund-{payment_id}-{amount}",
+)"""
 
     def tools(self) -> Mapping[str, Tool]:
         return TOOLS

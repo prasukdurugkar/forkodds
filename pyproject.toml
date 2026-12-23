@@ -40,6 +40,10 @@ forkodds = "forkodds.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/forkodds"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"examples/stripe_agent/agent.py" = "forkodds/examples/stripe_agent/agent.py"
+"examples/razorpay_agent/agent.py" = "forkodds/examples/razorpay_agent/agent.py"
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

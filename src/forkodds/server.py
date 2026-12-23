@@ -2,8 +2,13 @@
 
 The page cannot hold an API key, so this small server does. It listens on this computer only,
 keeps the spending limit, and saves every report.
+
+The page can also test the user's own agent. That starts a program on this computer, so it needs the
+secret from the address that ``forkodds serve`` prints. Other websites and other people who use this
+computer don't have it.
 """
 
+import itertools
 import json
 import math
 import os
@@ -11,9 +16,9 @@ import queue
 import secrets
 import threading
 import time
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import closing
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, replace
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,13 +26,30 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from forkodds.agent import AgentProcess, Model, ModelFailed, Stopped
+from forkodds.failures import SavedFailure, check_again
+from forkodds.live import CLAUDE_KEY, SERVER_KEY
+from forkodds.models import PRETEND
+from forkodds.models.claude import PRICES
 from forkodds.models.scripted import ScriptedModel
+from forkodds.myagent import Found, look, make_example, save_settings
+from forkodds.project import (
+    DEFAULT_DOLLARS,
+    SETTINGS,
+    Project,
+    TestSettings,
+    open_agent,
+    read_project,
+)
 from forkodds.report import headline, summary, write
-from forkodds.study import Plan, Progress, study
+from forkodds.study import Plan, Progress, Report, study
 from forkodds.words import money
 from forkodds.world import World, WorldError
-from forkodds.worlds import READY_MADE
+from forkodds.worlds import PAYMENTS, READY_MADE
+from forkodds.worlds.payments import PaymentCompany
 
+AGENT_TEST = "/api/agent/test"
+AI_KEYS = (CLAUDE_KEY, SERVER_KEY, "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+"""ForkOdds adds its own keys to what the agent sends. The others reach the agent directly."""
 PAGE = Path(__file__).parent / "page"
 SIZES = {
     "quick": Plan(runs=20, copies=15, repeats=5),
@@ -35,12 +57,37 @@ SIZES = {
     "deep": Plan(runs=200, copies=100, repeats=10),
 }
 """Named, so that a page can't ask for an endless test."""
+AGENT_SIZES = {
+    "quick": Plan(runs=20, copies=10, repeats=5),
+    "normal": Plan(runs=50, copies=30, repeats=5),
+    "deep": Plan(runs=100, copies=60, repeats=8),
+}
+"""Smaller, because each run starts the whole agent."""
+AGAIN = 5
+"""How often each mistake of the last test is played again."""
+HARD = 0.25
+HARD_REMARK = (
+    "This was a stress test: 1 in 4 refund calls got no answer, and each of those refunds went "
+    "through late. Real life is kinder, so the real odds are lower."
+)
+MOST_TOKENS = 1_000_000
+"""For an AI whose price isn't known."""
 MAX_INSTRUCTIONS = 4_000
 MAX_REQUEST = 50_000
 """In bytes."""
 THIS_COMPUTER = {"127.0.0.1", "localhost"}
 
 Message = dict[str, Any]
+Listener = Callable[[Progress], None]
+
+
+@dataclass(frozen=True)
+class AgentTest:
+    folder: str
+    start: str
+    company: str
+    size: str
+    hard: bool
 
 
 class Tester:
@@ -60,6 +107,13 @@ class Tester:
         self._workers = workers
         self.folder = folder
         self._spent = 0.0
+        in_dollars = model.unit == "$"
+        self._agent_limit = max_cost if in_dollars else DEFAULT_DOLLARS
+        self._agent_spent = 0.0
+        self._before: dict[tuple[str, str, bool], tuple[str, list[SavedFailure]]] = {}
+        """The last test of each agent, and the disasters in it."""
+        self.secret = secrets.token_urlsafe(16)
+        """Needed for everything that starts a program."""
         self._busy = threading.Lock()
         self._process: AgentProcess | None = None
         """The test that is running now."""
@@ -109,6 +163,104 @@ class Tester:
         process = AgentProcess(
             self.worlds[world], self._model, instructions, max_cost=self._max_cost - self._spent
         )
+
+        def test(listen: Listener) -> Message:
+            report = study(process, SIZES[size], secrets.randbits(32), self._workers, listen)
+            return self._keep(report, world)
+
+        try:
+            yield from self._follow(process, test)
+        finally:
+            self._spent += process.spent
+        yield {"status": self.status()}
+
+    def _keep(self, report: Report, name: str) -> Message:
+        """Save the report, and return what the page shows of it."""
+        name = f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
+        write(report, self.folder / f"{name}.html")
+        report.save(self.folder / f"{name}.json")
+        return {
+            "headline": headline(report),
+            "summary": summary(report),
+            "remarks": report.remarks,
+            "advice": asdict(report.advice) if report.advice else None,
+            "report": f"/reports/{name}.html",
+        }
+
+    def test_agent(self, asked: AgentTest) -> Generator[Message]:
+        """The same for the user's own agent, which is started as its own program."""
+        if not self._busy.acquire(blocking=False):
+            yield {"problem": "Another test is still running. Try again when it's done."}
+            return
+        try:
+            yield from self._run_agent(asked)
+        except (WorldError, OSError) as problem:
+            yield {"problem": explain(problem)}
+        finally:
+            self._busy.release()
+
+    def _run_agent(self, asked: AgentTest) -> Generator[Message]:
+        found = self.look(asked.folder, asked.start, asked.company)
+        if not found.ready:
+            yield {"problem": "Your agent isn't ready yet. Look at what is still missing."}
+            return
+        if not found.has_settings:
+            save_settings(found)
+        project = read_project(Path(found.folder) / SETTINGS)
+        left = self._agent_limit - self._agent_spent
+        if left <= 0:
+            yield {"problem": "The spending limit is used up. Restart ForkOdds with a higher one."}
+            return
+        plan = AGENT_SIZES[asked.size]
+        project = replace(project, test=_limited(project, left))
+        if asked.hard:
+            project = replace(project, make_world=_make_hard(project.make_world))
+        key = (found.folder, asked.size, asked.hard)
+        before = self._before.get(key)
+        with open_agent(project) as process:
+
+            def test(listen: Listener) -> Message:
+                rechecks = []
+                if before:
+                    # The same bad luck again shows whether a change really helped.
+                    known = [f for f in before[1] if not process.example.missing(f.luck)]
+                    total = len(known) * AGAIN
+                    done = itertools.count(1)
+                    rechecks = check_again(
+                        process,
+                        known,
+                        AGAIN,
+                        1,
+                        self._workers,
+                        lambda: listen(Progress("again", next(done), total)),
+                    )
+                report = study(process, plan, project.test.seed, self._workers, listen)
+                report.rechecks = rechecks
+                report.runs_a_day = project.test.runs_a_day
+                if asked.hard:
+                    report.remarks.append(HARD_REMARK)
+                shown = self._keep(report, "my-agent")
+                failures = _failures(report) or (before[1] if before else [])
+                shown["rechecks"] = [asdict(r) | {"verdict": r.verdict} for r in rechecks]
+                shown["before"] = before[0] if before else None
+                shown["cost"] = money(report.spent, report.unit)
+                self._before[key] = (shown["headline"], failures)
+                return shown
+
+            try:
+                yield from self._follow(process, test)
+            finally:
+                if process.model.unit == "$":
+                    self._agent_spent += process.spent
+
+    def look(self, folder: str, start: str, company: str) -> Found:
+        has_key = any(os.environ.get(name) for name in AI_KEYS)
+        return look(Path(folder) if folder else Path(), start, company, has_key)
+
+    def _follow(
+        self, process: AgentProcess, test: Callable[[Listener], Message]
+    ) -> Generator[Message]:
+        """Yield progress while a test runs in another thread, then its result."""
         self._process = process
         messages: queue.Queue[Message | None] = queue.Queue()
         cancelled = threading.Event()
@@ -120,20 +272,7 @@ class Tester:
 
         def work() -> None:
             try:
-                report = study(process, SIZES[size], secrets.randbits(32), self._workers, listen)
-                name = f"{world}-{time.strftime('%Y%m%d-%H%M%S')}"
-                write(report, self.folder / f"{name}.html")
-                report.save(self.folder / f"{name}.json")
-                messages.put(
-                    {
-                        "result": {
-                            "headline": headline(report),
-                            "summary": summary(report),
-                            "remarks": report.remarks,
-                            "report": f"/reports/{name}.html",
-                        }
-                    }
-                )
+                messages.put({"result": test(listen)})
             except Stopped:
                 pass
             except Exception as problem:
@@ -151,8 +290,33 @@ class Tester:
             cancelled.set()
             process.stop()
             worker.join()
-            self._spent += process.spent
-        yield {"status": self.status()}
+
+
+def _limited(project: Project, dollars: float) -> TestSettings:
+    """The settings, with a limit in the unit that this agent's cost is counted in."""
+    agent, test = project.agent, project.test
+    if agent.prices or (agent.kind == "ai" and agent.target in PRICES):
+        limit = min(dollars, test.max_dollars or dollars)
+        return replace(test, max_dollars=limit, max_tokens=None)
+    if agent.kind == "ai" and (agent.target == PRETEND or ".py" in agent.target):
+        return replace(test, max_dollars=None, max_tokens=None)
+    return replace(test, max_dollars=None, max_tokens=test.max_tokens or MOST_TOKENS)
+
+
+def _make_hard(make_world: Callable[[], World]) -> Callable[[], World]:
+    world = make_world()
+    if not isinstance(world, PaymentCompany):
+        raise WorldError("Only agents that use Stripe or Razorpay can be tested with bad luck.")
+    shop = replace(world.shop, no_answer=HARD, after_no_answer={"done": 0, "late": 1, "lost": 0})
+    return partial(type(world), shop)
+
+
+def _failures(report: Report) -> list[SavedFailure]:
+    return [
+        SavedFailure(f"Mistake {number}", report.world, s.loss, report.started, s.choices, s.facts)
+        for number, s in enumerate(report.stories, 1)
+        if s.kind == "disaster"
+    ]
 
 
 def explain(error: Exception) -> str:
@@ -197,18 +361,30 @@ class Handler(SimpleHTTPRequestHandler):
         if not self._is_from_this_computer():
             self.send_error(403)
             return
-        if self.path != "/api/test":
+        if self.path not in ("/api/test", "/api/agent/look", "/api/agent/example", AGENT_TEST):
             self.send_error(404)
             return
+        if self.path != "/api/test" and not self._knows_the_secret():
+            self.send_error(403)
+            return
         try:
-            request = self._understand(body)
-        except ValueError as problem:
+            asked = self._read_json(body)
+            if self.path == "/api/test":
+                test = self._tester.test(*self._understand(asked))
+            elif self.path == AGENT_TEST:
+                test = self._tester.test_agent(self._understand_agent(asked))
+            else:
+                answer = self._look(asked)
+                self._start(200, "application/json")
+                self._send(answer)
+                return
+        except (ValueError, WorldError, OSError) as problem:
             self._start(400, "application/json")
             self._send({"problem": str(problem)})
             return
         self._start(200, "application/x-ndjson")
         # Closing the generator when the page goes away stops the test.
-        with closing(self._tester.test(*request)) as messages:
+        with closing(test) as messages:
             for message in messages:
                 try:
                     self._send(message)
@@ -223,7 +399,27 @@ class Handler(SimpleHTTPRequestHandler):
             origin is None or urlsplit(origin).hostname in THIS_COMPUTER
         )
 
-    def _understand(self, sent: bytes) -> tuple[str, str, str]:
+    def _knows_the_secret(self) -> bool:
+        sent = self.headers.get("X-ForkOdds-Secret", "")
+        return secrets.compare_digest(sent.encode(), self._tester.secret.encode())
+
+    def _look(self, asked: Message) -> Message:
+        """What was found in a folder, or in a new example."""
+        folder, start, company = _texts(asked, "folder", "start", "company")
+        if self.path.endswith("example"):
+            if company not in PAYMENTS:
+                raise ValueError("Choose Stripe or Razorpay.")
+            folder = str(make_example(Path(), company).resolve())
+        found = self._tester.look(folder, start, company)
+        return {**asdict(found), "ready": found.ready}
+
+    def _understand_agent(self, asked: Message) -> AgentTest:
+        folder, start, company, size = _texts(asked, "folder", "start", "company", "size")
+        if size not in AGENT_SIZES:
+            raise ValueError("Choose one of the listed sizes.")
+        return AgentTest(folder, start, company, size, asked.get("hard") is True)
+
+    def _read_json(self, sent: bytes) -> Message:
         if self.headers.get_content_type() != "application/json":
             raise ValueError("The request must be JSON.")
         if len(sent) >= MAX_REQUEST:
@@ -231,6 +427,9 @@ class Handler(SimpleHTTPRequestHandler):
         body = json.loads(sent)
         if not isinstance(body, dict):
             raise ValueError("The request must be a JSON object.")
+        return body
+
+    def _understand(self, body: Message) -> tuple[str, str, str]:
         world, instructions, size = (body.get(k) for k in ("world", "instructions", "size"))
         if not isinstance(world, str) or world not in self._tester.worlds:
             raise ValueError("Choose one of the listed jobs.")
@@ -270,6 +469,13 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+def _texts(asked: Message, *names: str) -> list[str]:
+    values = [asked.get(name) or "" for name in names]
+    if not all(isinstance(value, str) and len(value) < MAX_INSTRUCTIONS for value in values):
+        raise ValueError("The request is not understood.")
+    return [str(value).strip() for value in values]
+
+
 def build(
     model: Model,
     max_cost: float,
@@ -292,7 +498,9 @@ def serve(
 ) -> None:
     tester, http = build(model, max_cost, port, workers, folder, worlds)
     with http:
-        print(f"Open http://localhost:{port}   (Ctrl+C stops it)", flush=True)
+        address = f"http://localhost:{port}/#secret={tester.secret}"
+        print(f"Open {address}   (Ctrl+C stops it)", flush=True)
+        print("Keep this address to yourself: the page can start your agent.", flush=True)
         if not PAGE.exists():
             print("The page isn't built yet. Run: pnpm --dir web build", flush=True)
         try:
