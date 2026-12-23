@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "forkodds"
-version = "0.5.0"
+version = "0.6.0"
 description = "Crash tests for AI agents: how often does yours make a rare, costly mistake?"
 readme = "README.md"
 requires-python = ">=3.11"

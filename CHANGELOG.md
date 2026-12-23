@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 0.6.0
 
 - New: `forkodds mcp` lets AI assistants use ForkOdds by themselves: Claude Code, Codex, Gemini CLI and others that speak MCP. They find your agent, set up a test, run it, and get the cause with the code that fixes it. They stay in your project's folder and below a spending limit. [How to connect](docs/MCP.md)
 - New: `forkodds test --stress` makes 1 in 4 calls time out, so that a few runs show how your agent copes. The page had this already.
