@@ -41,7 +41,7 @@ jobs:
       - name: Check that the example agents are in the package
         run: |
           cd "$RUNNER_TEMP"
-          python -c "from pathlib import Path; from forkodds.myagent import make_example as m; m(Path(), 'stripe'); m(Path(), 'razorpay')"
+          python -c "from pathlib import Path; from forkodds.myagent import make_example as m; [m(Path(), name) for name in ('stripe', 'razorpay', 'langgraph', 'openai-agents', 'vercel-ai')]"
 
   web:
     runs-on: ubuntu-latest
