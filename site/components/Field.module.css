@@ -1,0 +1,87 @@
+.fork {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fork path {
+  fill: none;
+  stroke: var(--fork);
+  stroke-width: 26;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 1;
+  transition: stroke 0.4s;
+}
+
+.wipe {
+  position: relative;
+  display: grid;
+  overflow: clip;
+  height: min(46vh, 420px);
+}
+
+.wipe i {
+  transform-origin: left;
+}
+
+.wipe [data-colour="sun"] {
+  background: #ffc53d;
+}
+
+.wipe [data-colour="ink"] {
+  background: #0f1522;
+}
+
+.wipe [data-colour="sky"] {
+  background: var(--sky);
+}
+
+.wipe [data-colour="crimson"] {
+  background: #ce1141;
+}
+
+.wipe [data-colour="mint"] {
+  background: var(--mint);
+}
+
+.wipe [data-colour="pink"] {
+  background: var(--pink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .fork {
+      view-timeline: --field block;
+    }
+
+    .fork path {
+      animation: draw linear both;
+      animation-timeline: --field;
+      animation-range: entry calc(var(--order) * 9%) contain calc(25% + var(--order) * 6%);
+    }
+
+    .wipe {
+      view-timeline: --wipe block;
+    }
+
+    .wipe i {
+      animation: shoot linear both;
+      animation-timeline: --wipe;
+      animation-range: entry calc(var(--away) * 12%) entry calc(70% + var(--away) * 16%);
+    }
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes shoot {
+  from {
+    transform: translateX(-102%);
+  }
+}

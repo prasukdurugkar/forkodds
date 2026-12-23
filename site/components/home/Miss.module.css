@@ -1,0 +1,82 @@
+.miss {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: center;
+  gap: clamp(2.5rem, 7vw, 8rem);
+}
+
+.words label {
+  display: block;
+  margin-top: 2.2rem;
+  font-size: 1.25rem;
+}
+
+.words label b {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.words input {
+  width: min(30rem, 100%);
+  height: 44px;
+  margin-top: 0.4rem;
+  accent-color: var(--accent);
+  cursor: grab;
+}
+
+.answer {
+  margin-top: 1.2rem;
+  font-size: 1.25rem;
+}
+
+.answer strong {
+  display: block;
+  font: 760 clamp(3.2rem, 8.4vw, 7rem)/0.95 var(--display);
+  font-stretch: 82%;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+
+.more {
+  margin-top: 0.8rem;
+  color: var(--soft);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: clamp(4px, 0.55vw, 8px);
+}
+
+.grid i {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 10%;
+  background: var(--played);
+  color: var(--ink);
+  transition: background-color 0.35s, transform 0.4s var(--ease);
+}
+
+.grid svg {
+  width: 56%;
+  height: 56%;
+}
+
+.grid i[data-seen] {
+  background: #ce1141;
+  color: #ffffff;
+  transform: scale(1.12);
+}
+
+.miss figcaption {
+  margin-top: 1.1rem;
+  color: var(--soft);
+  font-size: 1rem;
+}
+
+@media (max-width: 860px) {
+  .miss {
+    grid-template-columns: 1fr;
+  }
+}

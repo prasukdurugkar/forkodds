@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+/public/pictures/
+/public/examples/
+/public/licenses.txt
+# Next.js writes these for assistants.
+/AGENTS.md
+/CLAUDE.md

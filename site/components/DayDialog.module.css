@@ -1,0 +1,135 @@
+.dialog {
+  width: min(35rem, 100vw);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: var(--raise);
+  color: var(--ink);
+}
+
+.dialog[open] {
+  animation: slide 0.38s var(--ease);
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(60px);
+    opacity: 0;
+  }
+}
+
+.dialog::backdrop {
+  background: rgb(9 12 18 / 0.6);
+}
+
+.inside {
+  position: relative;
+  padding: 2rem clamp(1.2rem, 5vw, 2.4rem) 3rem;
+}
+
+.inside h2 {
+  max-width: 14ch;
+  font-size: clamp(1.8rem, 4vw, 2.3rem);
+}
+
+.close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--press);
+  background: none;
+}
+
+.close:hover {
+  background: var(--tint);
+}
+
+.intro {
+  margin: 0.9rem 0 1.8rem;
+  color: var(--soft);
+}
+
+.day {
+  display: grid;
+  gap: 1.8rem;
+}
+
+.day h3 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.2rem 1rem;
+  font-size: 1.15rem;
+  letter-spacing: -0.01em;
+}
+
+.day h3 span {
+  font: 500 0.98rem/1.4 var(--text);
+  letter-spacing: 0;
+  color: var(--soft);
+}
+
+.day h3 span[data-lost],
+.day strong {
+  color: var(--danger);
+}
+
+.day ol {
+  margin-top: 0.7rem;
+  padding: 0;
+  list-style: none;
+}
+
+.day li {
+  position: relative;
+  padding: 0 0 0.9rem 1.5rem;
+  line-height: 1.45;
+}
+
+.day li::before {
+  content: "";
+  position: absolute;
+  top: 0.45rem;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--soft);
+  border-radius: 50%;
+}
+
+.day li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: calc(0.45rem + 12px);
+  bottom: -0.35rem;
+  left: 4px;
+  width: 2px;
+  background: var(--line);
+}
+
+.day li[data-lost]::before {
+  border-color: rgb(var(--track-danger));
+  background: rgb(var(--track-danger));
+}
+
+.day strong {
+  display: block;
+  font-weight: 500;
+}
+
+.day em {
+  font-style: normal;
+  color: var(--danger);
+}
+
+.day > p {
+  color: var(--soft);
+}

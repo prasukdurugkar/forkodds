@@ -1,0 +1,59 @@
+.days canvas {
+  --fine: #c2cbd9;
+  --loss: #d98a00;
+  --disaster: #ce1141;
+  display: block;
+  width: 100%;
+  cursor: pointer;
+}
+
+:global([data-theme="dark"]) .days canvas {
+  --fine: #2a3345;
+  --loss: #ffc53d;
+  --disaster: #ff547a;
+}
+
+.days figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.5rem;
+  margin-top: 0.8rem;
+}
+
+.days figcaption span::before {
+  content: "";
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 0.5rem;
+  background: #c2cbd9;
+  vertical-align: -1px;
+}
+
+:global([data-theme="dark"]) .days figcaption span::before {
+  background: #2a3345;
+}
+
+.days figcaption span[data-kind="loss"]::before {
+  background: #d98a00;
+}
+
+:global([data-theme="dark"]) .days figcaption span[data-kind="loss"]::before {
+  background: #ffc53d;
+}
+
+.days figcaption span[data-kind="disaster"]::before {
+  background: rgb(var(--track-danger));
+}
+
+.days button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

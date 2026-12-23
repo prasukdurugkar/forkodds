@@ -1,0 +1,70 @@
+.lines {
+  display: grid;
+  gap: 1px;
+  padding: 0.5rem;
+  border-radius: var(--panel);
+  background: #0f1522;
+  color: #edf1f7;
+  list-style: none;
+}
+
+:global(.night) .lines {
+  background: #1c2536;
+}
+
+:global([data-theme="dark"]) .lines {
+  background: #05070b;
+}
+
+:global([data-theme="dark"]) :global(.night) .lines {
+  background: #0f1522;
+}
+
+.lines li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 52px;
+  padding: 0.35rem 0.4rem 0.35rem 0.9rem;
+}
+
+.lines code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(0.92rem, 1.1vw, 1.06rem);
+  line-height: 1.5;
+}
+
+.lines code span {
+  display: inline-block;
+}
+
+.copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: var(--press);
+  background: #2b3850;
+  color: #ffffff;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.copy:hover {
+  background: #3a4761;
+}
+
+@media (max-width: 560px) {
+  .copy span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

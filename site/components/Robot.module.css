@@ -1,0 +1,98 @@
+/* Everything is measured in em, and one em is the width of the robot. */
+.robot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  margin-top: 0.25em;
+  border-radius: 0.24em;
+  background: #0f1522;
+}
+
+:global(.night) .robot,
+:global([data-theme="dark"]) .robot {
+  background: #3a4761;
+}
+
+/* The antenna, with its light. */
+.robot::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 47.5%;
+  width: 0.05em;
+  height: 0.12em;
+  background: inherit;
+}
+
+.robot::after {
+  content: "";
+  position: absolute;
+  top: -0.24em;
+  left: 43.5%;
+  width: 0.13em;
+  height: 0.13em;
+  border-radius: 50%;
+  background: #ffc53d;
+  transition: background-color 0.3s;
+}
+
+/* Yellow can't be seen on yellow. */
+:global([data-theme="light"]) :global(.sun) .robot[data-mood="calm"]::after {
+  background: #ffffff;
+}
+
+.robot i {
+  position: absolute;
+  top: 0.38em;
+  left: 0.31em;
+  width: 0.13em;
+  height: 0.24em;
+  border-radius: 1em;
+  background: #ffffff;
+  transition: transform 0.35s var(--ease);
+  animation: blink 4.6s infinite;
+}
+
+.robot i + i {
+  left: 0.62em;
+}
+
+.robot[data-mood="worried"]::after {
+  background: #ff547a;
+}
+
+.robot[data-mood="worried"] i {
+  transform: rotate(-12deg);
+}
+
+.robot[data-mood="worried"] i + i {
+  transform: rotate(12deg);
+}
+
+.robot[data-mood="happy"]::after {
+  background: var(--mint);
+}
+
+.robot[data-mood="happy"] i {
+  transform: scaleY(0.42);
+}
+
+@keyframes blink {
+  0%,
+  95%,
+  100% {
+    scale: 1 1;
+  }
+
+  97.5% {
+    scale: 1 0.1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .robot i {
+    animation: none;
+  }
+}

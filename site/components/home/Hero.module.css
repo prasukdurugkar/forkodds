@@ -1,0 +1,81 @@
+.hero {
+  display: grid;
+  grid-template-rows: auto minmax(300px, 1fr) auto;
+  min-height: max(620px, min(calc(100dvh - var(--header)), 1040px));
+  padding-block: clamp(1.4rem, 4.5vh, 3.2rem) 1.1rem;
+  overflow: clip;
+  /* Space: nearly black, with a little blue light where the days fly to. */
+  background: radial-gradient(75% 70% at 78% 66%, #14284f 0%, transparent 100%), #080c16;
+}
+
+.words {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 23rem);
+  align-items: end;
+  gap: 1.5rem clamp(2rem, 4vw, 4rem);
+}
+
+.words h1 {
+  max-width: 13.6em;
+  font-size: clamp(2.7rem, 4.8vw, 5rem);
+  font-stretch: 84%;
+  line-height: 0.98;
+  letter-spacing: -0.032em;
+}
+
+.words p {
+  color: var(--soft);
+  font-size: clamp(1.08rem, 1.35vw, 1.25rem);
+  line-height: 1.45;
+}
+
+.go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin-top: 1.2rem;
+}
+
+.space {
+  min-height: 300px;
+}
+
+.space > div {
+  height: 100%;
+}
+
+.caption {
+  padding-top: 0.5rem;
+}
+
+.caption p {
+  max-width: 68ch;
+  color: var(--soft);
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.caption b {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+@media (max-width: 960px) {
+  .hero {
+    min-height: 0;
+    grid-template-rows: auto 380px auto;
+  }
+
+  .words {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+
+  .space {
+    margin-top: 0.8rem;
+  }
+
+  .caption {
+    padding-top: 3.2rem;
+  }
+}

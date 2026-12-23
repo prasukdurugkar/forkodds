@@ -8,7 +8,7 @@ It is for teams whose AI can send money, change orders, cancel bookings or delet
 
 ![Part of a report: four steps that lost ₹10,000](https://raw.githubusercontent.com/prasukdurugkar/forkodds/main/docs/report.jpg)
 
-**[Try it in your browser](https://prasukdurugkar.github.io/forkodds/)**: build a refund robot, then watch how it loses money. The same page is also at [forkodds.netlify.app](https://forkodds.netlify.app).
+**[Website](https://prasukdurugkar.github.io/forkodds/)**, with a [playground](https://prasukdurugkar.github.io/forkodds/playground/) where you build a refund robot and watch how it loses money, and [all guides](https://prasukdurugkar.github.io/forkodds/docs/). Start with the [quickstart](https://prasukdurugkar.github.io/forkodds/docs/quickstart/).
 
 ## Try it, free
 
@@ -193,7 +193,7 @@ Gain is how many times less work a method needs than plain repetition for the sa
 
 **When forking does not help:** disasters that arrive in one sudden step gain nothing, and an `at_risk` that says nothing about danger costs about twice as much as plain runs. The odds stay correct in both cases.
 
-Reproduce the table in about three minutes with `forkodds validate`.
+Reproduce the table in a few minutes with `forkodds validate`.
 
 ## How it works
 

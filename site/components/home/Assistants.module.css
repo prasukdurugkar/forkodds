@@ -1,0 +1,124 @@
+.assistants {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  align-items: center;
+  gap: clamp(2.5rem, 6vw, 6rem);
+}
+
+.names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-block: 2rem 1rem;
+}
+
+.names button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 48px;
+  padding: 0 1.05rem;
+  border: 0;
+  border-radius: var(--press);
+  background: var(--choice);
+  font-weight: 600;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.names button:hover {
+  background: var(--tint);
+}
+
+.names button[aria-pressed="true"] {
+  background: #1762d4;
+  color: #ffffff;
+}
+
+.other {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.log {
+  display: grid;
+  gap: 1.4rem;
+  padding: clamp(1.2rem, 2.4vw, 2rem);
+  border-radius: var(--panel);
+  background: var(--raise);
+}
+
+.ask {
+  justify-self: end;
+  max-width: 24ch;
+  padding: 0.8rem 1.1rem;
+  border-radius: var(--panel);
+  background: #ffc53d;
+  color: #0f1522;
+  font-size: 1.15rem;
+  font-weight: 620;
+  line-height: 1.3;
+}
+
+.log ol {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.log li {
+  position: relative;
+  display: grid;
+  padding: 0 0 1.15rem 2rem;
+  line-height: 1.4;
+}
+
+.log li b {
+  font-size: 1.12rem;
+  font-weight: 680;
+}
+
+.log li span {
+  color: var(--soft);
+}
+
+.log li::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0.25rem;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--good);
+}
+
+.log li[data-bad]::before {
+  background: rgb(var(--track-danger));
+}
+
+.log li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 1rem;
+  bottom: -0.3rem;
+  left: 5.5px;
+  width: 3px;
+  background: var(--line);
+}
+
+.took strong {
+  display: block;
+  font: 760 2.6rem/1.05 var(--display);
+  font-stretch: 84%;
+  letter-spacing: -0.03em;
+}
+
+@media (max-width: 860px) {
+  .assistants {
+    grid-template-columns: 1fr;
+  }
+}

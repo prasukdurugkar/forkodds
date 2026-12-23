@@ -1,0 +1,151 @@
+.play {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 4fr) minmax(0, 4fr);
+  gap: clamp(0.8rem, 1.6vw, 1.5rem);
+  margin-top: clamp(2.2rem, 5vw, 3.6rem);
+}
+
+.you {
+  display: grid;
+  align-content: end;
+  justify-items: start;
+  gap: 1rem;
+  padding-right: 1rem;
+}
+
+.you p {
+  min-height: 3.2rem;
+  font-size: 1.25rem;
+  font-weight: 560;
+  line-height: 1.3;
+}
+
+.way {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 21rem;
+  border-radius: var(--panel);
+  overflow: clip;
+}
+
+.way h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1.2rem 1.4rem 0;
+  font-size: 1.3rem;
+}
+
+.way h3 svg {
+  color: var(--mint);
+}
+
+.notes {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 0.6rem;
+  padding: 1rem 1.4rem;
+  container-type: inline-size;
+}
+
+/* The guard is a line that only the first refund crosses. */
+.notes[data-guarded]::before {
+  content: "";
+  position: absolute;
+  top: 8%;
+  bottom: 8%;
+  left: 52%;
+  width: 5px;
+  border-radius: 5px;
+  background: var(--mint);
+}
+
+.notes span {
+  --go: calc(100cqw - 6.4rem);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 6.4rem;
+  height: 2.6rem;
+  border-radius: 99px;
+  background: #1163cc;
+  color: #ffffff;
+  font-weight: 680;
+  transform: translateX(var(--go));
+  animation: pay 0.75s var(--ease);
+}
+
+.way[data-bad] .notes span:not(:first-child) {
+  background: #ce1141;
+}
+
+.notes [data-held] {
+  --go: calc(50cqw - 6.9rem);
+  background: #76839a;
+}
+
+@keyframes pay {
+  from {
+    transform: none;
+    opacity: 0;
+  }
+}
+
+.way p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.2rem 1rem;
+  padding: 0.8rem 1.4rem 0.9rem;
+  background: var(--rest);
+  transition: background-color 0.3s, color 0.3s;
+}
+
+.way strong {
+  font: 760 2.2rem/1 var(--display);
+  font-stretch: 84%;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  animation: bump 0.4s var(--ease);
+}
+
+@keyframes bump {
+  from {
+    transform: scale(1.25);
+  }
+}
+
+.way[data-bad] p {
+  background: #ce1141;
+  color: #ffffff;
+}
+
+.more {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 6fr);
+  align-items: center;
+  gap: 1.6rem clamp(1.5rem, 5vw, 4.5rem);
+  margin-top: clamp(2.4rem, 5vw, 4rem);
+}
+
+.more h3 {
+  font-size: 1.5rem;
+}
+
+.more p {
+  max-width: 56ch;
+  margin-block: 0.6rem 0.8rem;
+}
+
+@media (max-width: 860px) {
+  .play,
+  .more {
+    grid-template-columns: 1fr;
+  }
+
+  .way {
+    min-height: 15.5rem;
+  }
+}

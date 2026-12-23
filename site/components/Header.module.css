@@ -1,0 +1,174 @@
+.header {
+  position: sticky;
+  z-index: 10;
+  top: 0;
+  background: color-mix(in srgb, var(--page) 88%, transparent);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+  view-transition-name: header;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  height: var(--header);
+}
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: 720 1.28rem/1 var(--display);
+  font-stretch: 118%;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.name svg {
+  flex: none;
+}
+
+.name path {
+  stroke-dasharray: 20;
+}
+
+.name:hover path {
+  animation: draw 0.7s var(--ease);
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 20;
+  }
+}
+
+.pages {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.pages a {
+  position: relative;
+  padding: 0.5rem 0.8rem;
+  border-radius: var(--press);
+  color: var(--soft);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.pages a:hover,
+.pages a[aria-current] {
+  color: var(--ink);
+}
+
+.pages a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.8rem 0.25rem;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.25s var(--ease);
+}
+
+.pages a:hover::after,
+.pages a[aria-current]::after {
+  transform: none;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--press);
+  background: none;
+  color: var(--ink);
+}
+
+.icon:hover {
+  background: var(--tint);
+}
+
+:global([data-theme="light"]) .icon [data-for="dark"],
+:global([data-theme="dark"]) .icon [data-for="light"] {
+  display: none;
+}
+
+.open {
+  display: none;
+}
+
+.menu {
+  width: min(20rem, 86vw);
+  height: 100dvh;
+  max-height: none;
+  margin: 0 0 0 auto;
+  padding: 0.6rem 1.2rem 2rem;
+  border: 0;
+  background: var(--raise);
+  color: var(--ink);
+}
+
+.menu[open] {
+  animation: slide 0.3s var(--ease);
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+.menu::backdrop {
+  background: rgb(9 12 18 / 0.55);
+}
+
+.menu > button {
+  margin-left: auto;
+}
+
+.menu nav {
+  display: grid;
+}
+
+.menu a {
+  padding: 0.7rem 0;
+  font: 600 1.6rem/1.2 var(--display);
+  text-decoration: none;
+}
+
+.menu a[aria-current] {
+  color: var(--accent);
+}
+
+@media (max-width: 760px) {
+  .pages {
+    display: none;
+  }
+
+  .open {
+    display: grid;
+  }
+}
+
+/* On a small phone there is no room for it. The end of each page has the link as well. */
+@media (max-width: 480px) {
+  .row {
+    gap: 0.5rem;
+  }
+
+  .github {
+    display: none;
+  }
+}

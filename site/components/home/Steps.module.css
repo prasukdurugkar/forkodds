@@ -1,0 +1,219 @@
+.words {
+  padding-block: clamp(4rem, 9vw, 7.5rem) clamp(2.4rem, 5vw, 4rem);
+}
+
+/* Three fields side by side, each wider than the one before, as there is more to count. */
+.steps {
+  display: grid;
+  grid-template-columns: 3fr 4fr 5fr;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 2rem;
+  min-height: 31rem;
+  padding: clamp(2rem, 3.4vw, 3.4rem) clamp(1.1rem, 2.6vw, 2.8rem);
+  background: var(--ground);
+  color: var(--on);
+}
+
+.steps li:first-child {
+  padding-left: max(var(--edge), calc((100vw - var(--wide)) / 2));
+}
+
+.steps li:last-child {
+  padding-right: max(var(--edge), calc((100vw - var(--wide)) / 2));
+}
+
+.steps [data-colour="sun"] {
+  --ground: #ffc53d;
+  --on: #0f1522;
+  --rest: #dba32a;
+}
+
+.steps [data-colour="pink"] {
+  --ground: #f7a3b8;
+  --on: #0f1522;
+  --rest: #d98499;
+}
+
+.steps [data-colour="blue"] {
+  --ground: #1762d4;
+  --on: #ffffff;
+  --rest: #4d8bee;
+}
+
+:global([data-theme="dark"]) .steps [data-colour="sun"] {
+  --ground: #d99f1f;
+  --rest: #b27f10;
+}
+
+:global([data-theme="dark"]) .steps [data-colour="pink"] {
+  --ground: #cf7990;
+  --rest: #ad5d73;
+}
+
+:global([data-theme="dark"]) .steps [data-colour="blue"] {
+  --ground: #1a4fa6;
+  --rest: #3d74cf;
+}
+
+.steps p {
+  font-size: clamp(1.15rem, 1.6vw, 1.45rem);
+  font-weight: 640;
+  line-height: 1.2;
+}
+
+.steps strong {
+  display: block;
+  font: 780 clamp(6rem, 13vw, 12rem)/0.86 var(--display);
+  font-stretch: 78%;
+  letter-spacing: -0.05em;
+  margin: 0.3rem 0 0.9rem -0.03em;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 24px);
+  align-content: end;
+  gap: 5px;
+}
+
+.tiles i {
+  aspect-ratio: 1;
+  border-radius: 12%;
+  background: var(--rest);
+}
+
+.steps [data-colour="sun"] .tiles {
+  grid-template-columns: repeat(3, 52px);
+}
+
+.steps [data-colour="pink"] .tiles {
+  grid-template-columns: repeat(auto-fill, 34px);
+}
+
+.tiles [data-red] {
+  background: #ce1141;
+}
+
+.steps [data-colour="blue"] [data-red] {
+  background: #ffc53d;
+}
+
+/* The save point sits on the border it belongs to. */
+.save {
+  position: absolute;
+  z-index: 1;
+  top: 1.1rem;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.9rem 0.45rem 0.6rem;
+  border-radius: 0 var(--press) var(--press) 0;
+  background: #0f1522;
+  color: #ffffff;
+  font-size: 0.98rem;
+  font-weight: 620;
+}
+
+.save svg {
+  color: #ffc53d;
+}
+
+.steps li:has(.save),
+.steps li {
+  padding-top: 5rem;
+}
+
+.sum {
+  padding-block: clamp(1.8rem, 3.4vw, 2.8rem);
+  background: #0f1522;
+  color: #ffffff;
+}
+
+.sum > div {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: center;
+  gap: 1rem clamp(2rem, 5vw, 5rem);
+}
+
+.sum p:first-child {
+  font: 720 clamp(1.7rem, 3.4vw, 3rem)/1.05 var(--display);
+  font-stretch: 88%;
+  letter-spacing: -0.02em;
+}
+
+.sum strong {
+  color: #ffc53d;
+  font-weight: inherit;
+  white-space: nowrap;
+}
+
+.sum p:last-child {
+  color: #c3ccda;
+}
+
+.sum a {
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .steps {
+      view-timeline: --steps block;
+      overflow: clip;
+    }
+
+    /* Each step comes out from behind the one that it starts from. */
+    .steps li + li {
+      animation: out linear both;
+      animation-timeline: --steps;
+      animation-range: entry 35% cover 42%;
+    }
+
+    .steps li:nth-child(1) {
+      z-index: 3;
+    }
+
+    .steps li:nth-child(2) {
+      z-index: 2;
+    }
+
+    .steps li:nth-child(3) {
+      z-index: 1;
+      animation-range: entry 60% cover 50%;
+    }
+  }
+}
+
+@keyframes out {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@media (max-width: 860px) {
+  .steps {
+    grid-template-columns: 1fr;
+  }
+
+  .steps li {
+    min-height: 0;
+    padding: 4.6rem var(--edge) 2.2rem;
+  }
+
+  .steps li + li {
+    animation: none;
+  }
+
+  .sum > div {
+    grid-template-columns: 1fr;
+  }
+}

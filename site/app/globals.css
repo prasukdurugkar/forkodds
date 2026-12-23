@@ -1,0 +1,459 @@
+@import "@fontsource-variable/archivo/standard.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+
+/* The colours of the ForkOdds film. Ink is what you press, blue is a link, crimson is only lost money
+   and the logo. Whole sections can be a field of one colour, see .sun to .night below. */
+:root {
+  color-scheme: light;
+  --page: #f5f7fa;
+  --raise: #ffffff;
+  --sink: #e6eaf1;
+  /* What can be chosen, and is not. */
+  --choice: #e6eaf1;
+  --ink: #0f1522;
+  --soft: #485266;
+  --line: #d0d7e2;
+  --accent: #1552b8;
+  --accent-hover: #0f4196;
+  --on-accent: #ffffff;
+  --tint: #dbe7fb;
+  --press-ground: #0f1522;
+  --press-hover: #2b3850;
+  --press-text: #ffffff;
+  --danger: #b50d38;
+  --danger-tint: #fbe3e9;
+  --good: #0b7f5f;
+  --good-tint: #cdeadd;
+  --logo: #ce1141;
+  --track: 15 21 34;
+  --track-danger: 206 17 65;
+  --fork: #e8ecf3;
+
+  --sun-ground: #ffc53d;
+  --sun-fork: #f7b01b;
+  --sky-ground: #1762d4;
+  --sky-fork: #1256bd;
+  --night-ground: #0f1522;
+  --night-fork: #1a2334;
+  --pink: #f7a3b8;
+  --mint: #22c394;
+  --sky: #1b7cf2;
+
+  /* Squares for days: not played yet, and played without trouble. */
+  --rest: #d9dfe8;
+  --played: #a9c4ec;
+
+  --code-text: #0f1522;
+  --code-keyword: #1552b8;
+  --code-string: #08664c;
+  --code-comment: #5b667b;
+  --code-number: #9a3a00;
+  --code-name: #0f56b0;
+
+  --display: "Archivo Variable", system-ui, sans-serif;
+  --text: "Archivo Variable", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  /* Panels 14px, everything you can press 9px, day tiles a tenth of their size. */
+  --panel: 14px;
+  --press: 9px;
+  --edge: clamp(1.1rem, 4vw, 4rem);
+  --wide: 1360px;
+  --header: 64px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Layers: header 10, menu 20. Dialogs use the browser's own top layer. */
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #090c12;
+  --raise: #151b28;
+  --sink: #05070b;
+  --choice: #1a2231;
+  --ink: #edf1f7;
+  --soft: #a9b3c4;
+  --line: #2a3345;
+  --accent: #8fbaff;
+  --accent-hover: #b8d3ff;
+  --on-accent: #0a1526;
+  --tint: #1a2f55;
+  --press-ground: #ffc53d;
+  --press-hover: #ffd470;
+  --press-text: #0f1522;
+  --danger: #ff7f9d;
+  --danger-tint: #431a29;
+  --good: #57d6ae;
+  --good-tint: #12352f;
+  --logo: #f2366a;
+  --track: 214 223 236;
+  --track-danger: 255 84 122;
+  --fork: #0f1522;
+
+  --sun-ground: #0f1522;
+  --sun-fork: #1a2334;
+  --sky-ground: #16397a;
+  --sky-fork: #12306a;
+  --night-ground: #05070b;
+  --night-fork: #0e1420;
+
+  --rest: #28303f;
+  --played: #3b5688;
+
+  --code-text: #edf1f7;
+  --code-keyword: #8fbaff;
+  --code-string: #7fdcbd;
+  --code-comment: #8f9bb0;
+  --code-number: #ffbf86;
+  --code-name: #8cc2ff;
+}
+
+/* Fields. Each one brings its own ink, so that what stands on it needs no special rules. */
+.sun,
+.sky,
+.night {
+  position: relative;
+  isolation: isolate;
+  background: var(--page);
+  color: var(--ink);
+}
+
+.sun {
+  --page: var(--sun-ground);
+  --fork: var(--sun-fork);
+}
+
+:root[data-theme="light"] .sun {
+  --soft: #3a3a26;
+  --line: #d99a14;
+  --accent: #0f1522;
+  --accent-hover: #05070b;
+  --danger: #9b0a2f;
+  --tint: #ffd772;
+  --track-danger: 196 10 56;
+}
+
+:root[data-theme="dark"] .sun {
+  --track: 255 197 61;
+}
+
+:root .sky,
+:root .night {
+  color-scheme: dark;
+  --ink: #ffffff;
+  --accent: #ffc53d;
+  --accent-hover: #ffd470;
+  --on-accent: #0f1522;
+  --press-ground: #ffc53d;
+  --press-hover: #ffd470;
+  --press-text: #0f1522;
+  --danger: #ffb3c5;
+}
+
+:root .sky {
+  --page: var(--sky-ground);
+  --fork: var(--sky-fork);
+  --soft: #dfeaff;
+  --line: #6ea3f5;
+  --tint: #2b74e2;
+}
+
+:root .night {
+  --page: var(--night-ground);
+  --fork: var(--night-fork);
+  --soft: #b4bfd1;
+  --line: #354157;
+  --tint: #1f2a3f;
+  --track: 190 203 222;
+  --track-danger: 255 84 122;
+}
+
+/* Something white on a field goes back to the normal inks. */
+:root .sky .paper,
+:root .night .paper,
+:root .sun .paper {
+  color-scheme: light;
+  --page: #ffffff;
+  --ink: #0f1522;
+  --soft: #485266;
+  --line: #d9dfe8;
+  --accent: #1552b8;
+  --danger: #b50d38;
+  --track-danger: 206 17 65;
+  background: #ffffff;
+  color: var(--ink);
+}
+
+/* In the dark, a card on a field is dark as well. */
+:root[data-theme="dark"] .sky .paper,
+:root[data-theme="dark"] .night .paper,
+:root[data-theme="dark"] .sun .paper {
+  color-scheme: dark;
+  --page: #151b28;
+  --ink: #edf1f7;
+  --soft: #a9b3c4;
+  --line: #2a3345;
+  --accent: #8fbaff;
+  --danger: #ff7f9d;
+  --track-danger: 255 84 122;
+  background: var(--page);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+}
+
+html {
+  background: var(--page);
+  color: var(--ink);
+  font: 400 1.0625rem/1.6 var(--text);
+  scroll-padding-top: calc(var(--header) + 1.5rem);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--display);
+  font-weight: 740;
+  font-stretch: 90%;
+  line-height: 1.06;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+  font-size: 0.875em;
+}
+
+img,
+svg,
+canvas {
+  display: block;
+  max-width: 100%;
+}
+
+img {
+  height: auto;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.wrap {
+  width: 100%;
+  max-width: calc(var(--wide) + 2 * var(--edge));
+  margin-inline: auto;
+  padding-inline: var(--edge);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 48px;
+  padding: 0.6rem 1.25rem;
+  border: 2px solid var(--press-ground);
+  border-radius: var(--press);
+  background: var(--press-ground);
+  color: var(--press-text);
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 0.18s,
+    border-color 0.18s,
+    transform 0.18s var(--ease);
+}
+
+.button:hover:not(:disabled) {
+  background: var(--press-hover);
+  border-color: var(--press-hover);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+}
+
+.button:disabled {
+  opacity: 0.55;
+}
+
+.button.quiet {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.button.quiet:hover:not(:disabled) {
+  background: var(--tint);
+  border-color: var(--ink);
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: fixed;
+  z-index: 30;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.6rem 1rem;
+  border-radius: var(--press);
+  background: var(--accent);
+  color: var(--on-accent);
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+/* Shared headings for the sections of the home page. */
+.section {
+  padding-block: clamp(4.5rem, 10vw, 8.5rem);
+}
+
+.title {
+  max-width: 21ch;
+  font-size: clamp(2.2rem, 5vw, 4.1rem);
+  line-height: 1;
+}
+
+.lead {
+  max-width: 60ch;
+  margin-top: 1.1rem;
+  color: var(--soft);
+  font-size: clamp(1.06rem, 1.4vw, 1.25rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Guides fade in when you turn the page. */
+::view-transition-new(.page) {
+  animation: page-in 0.32s var(--ease);
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Headlines rise word by word, as in the film. Where the browser can't tie this to the scroll, they just stand there. */
+.rise > span {
+  display: inline-block;
+  overflow: clip;
+  overflow-clip-margin: 0.04em;
+  margin-block: -0.08em -0.18em;
+  padding-block: 0.08em 0.18em;
+  vertical-align: top;
+}
+
+.rise > span > span {
+  display: inline-block;
+  transform-origin: 0 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .rise > span > span {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry calc(20% + var(--word) * 9%) entry calc(120% + var(--word) * 9%);
+    }
+  }
+
+  .rise.now > span > span {
+    animation: rise 0.75s var(--ease) both;
+    animation-timeline: auto;
+    animation-range: normal;
+    animation-delay: calc(var(--word) * 45ms);
+  }
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(118%) rotate(7deg);
+  }
+}

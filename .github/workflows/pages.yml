@@ -1,9 +1,16 @@
-# Puts the page on https://prasukdurugkar.github.io/forkodds/ whenever it changes on main.
+# Builds the website and puts it on https://prasukdurugkar.github.io/forkodds/ whenever something
+# that it shows changes on main. The guides on it are the files in docs.
 name: Pages
 on:
   push:
     branches: [main]
-    paths: ["src/forkodds/page/**", ".github/workflows/pages.yml"]
+    paths:
+      - "site/**"
+      - "docs/**"
+      - "web/src/**"
+      - "web/public/examples/**"
+      - "CHANGELOG.md"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -25,12 +32,13 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
-      - name: Leave out the team dashboard, which needs a server
-        run: |
-          cp -r src/forkodds/page "$RUNNER_TEMP/site"
-          rm "$RUNNER_TEMP"/site/team.html "$RUNNER_TEMP"/site/assets/team-*
+      - run: corepack enable
+      - run: pnpm --dir site install --frozen-lockfile
+      - run: pnpm --dir site build
+        env:
+          BASE_PATH: /forkodds
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: ${{ runner.temp }}/site
+          path: site/out
       - id: deploy
         uses: actions/deploy-pages@v5

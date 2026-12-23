@@ -1,0 +1,177 @@
+/* From a normal day to a lost one. */
+.chamber {
+  --line-0: #a9b6cb;
+  --line-1: #0f1522;
+  --line-2: #1762d4;
+  --line-3: #f0a500;
+  --line-4: #ee7f9b;
+  --line-lost: #ce1141;
+  --mark: #0f1522;
+  --mark-inside: #ffffff;
+  position: relative;
+}
+
+:global(.sun) .chamber {
+  --line-0: #d18c06;
+  --line-3: #ffffff;
+  --line-4: #ea6488;
+}
+
+:global(.night) .chamber,
+:global([data-theme="dark"]) .chamber {
+  --line-0: #34435f;
+  --line-1: #8fa3c4;
+  --line-2: #3f8cff;
+  --line-3: #ffc53d;
+  --line-4: #f7a3b8;
+  --line-lost: #f2366a;
+  --mark: #ffffff;
+  --mark-inside: #0f1522;
+}
+
+.frame {
+  position: relative;
+  height: 100%;
+}
+
+.frame canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.frame canvas:first-child {
+  transition: opacity 0.25s;
+}
+
+.frame[data-near] canvas:first-child {
+  opacity: 0.25;
+}
+
+/* It stands on the line where all days begin. */
+.robot {
+  position: absolute;
+  bottom: calc(50% - 1px);
+  left: max(var(--edge), (100% - var(--wide)) / 2);
+  line-height: 0;
+}
+
+.robot::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: -26px;
+  width: 100vw;
+  height: 5px;
+  margin-top: -2px;
+  border-radius: 3px;
+  background: var(--mark);
+}
+
+.loss {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  animation: found 0.5s var(--ease) both;
+}
+
+.loss::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border: 5px solid var(--line-lost);
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.2s var(--ease), background-color 0.2s;
+}
+
+.frame[data-many] .loss::before {
+  inset: 14px;
+  border-width: 3.5px;
+}
+
+.loss:hover::before,
+.loss:focus-visible::before {
+  background: var(--line-lost);
+  transform: scale(1.25);
+}
+
+.loss:focus-visible {
+  border-radius: 50%;
+}
+
+@keyframes found {
+  from {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+.tip {
+  position: absolute;
+  width: max-content;
+  max-width: 17rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--press);
+  background: #0f1522;
+  color: #ffffff;
+  font-size: 0.92rem;
+  line-height: 1.35;
+  pointer-events: none;
+  transform: translate(16px, -50%);
+}
+
+.tip[data-side="left"] {
+  transform: translate(calc(-100% - 16px), -50%);
+}
+
+.tip[data-lost] {
+  background: #b50d38;
+}
+
+.again {
+  position: absolute;
+  right: max(var(--edge), (100% - var(--wide)) / 2);
+  bottom: -0.6rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: var(--press);
+  background: none;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+  transition: opacity 0.3s;
+}
+
+.again:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.again:disabled {
+  opacity: 0;
+}
+
+@media (max-width: 700px) {
+  .robot > span {
+    font-size: 56px !important;
+  }
+
+  .robot::after {
+    right: -14px;
+  }
+
+  .loss::before {
+    inset: 13px;
+    border-width: 4px;
+  }
+}

@@ -1,0 +1,122 @@
+.models {
+  display: grid;
+  grid-template-columns: 6fr 6fr 5fr;
+  gap: clamp(0.8rem, 1.6vw, 1.5rem);
+  margin-top: clamp(2.2rem, 5vw, 3.8rem);
+}
+
+.model {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 1.1rem;
+  padding: 1.2rem 1.3rem 0;
+  border-radius: var(--panel);
+  overflow: clip;
+}
+
+.model figcaption {
+  font-size: 1.15rem;
+  font-weight: 680;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  align-content: start;
+  gap: 4px;
+}
+
+.model:last-child .tiles {
+  grid-template-columns: repeat(10, 1fr);
+}
+
+.tiles i {
+  aspect-ratio: 1;
+  border-radius: 10%;
+  background: var(--rest);
+  transition: background-color 0.5s, transform 0.5s var(--ease);
+}
+
+.tiles i[data-bad] {
+  background: #ce1141;
+  transform: scale(1.15);
+}
+
+.model[data-safe] .tiles i {
+  background: var(--mint);
+}
+
+.model p {
+  margin-inline: -1.3rem;
+  padding: 0.7rem 1.3rem 0.8rem;
+  background: #ce1141;
+  color: #ffffff;
+  font-size: 1.05rem;
+  transition: background-color 0.4s;
+}
+
+.model[data-safe] p {
+  background: #0f1522;
+}
+
+.model strong {
+  font: 760 2rem/1 var(--display);
+  font-stretch: 84%;
+}
+
+.code {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: center;
+  gap: 1.5rem clamp(1.5rem, 4vw, 3.5rem);
+  margin-top: clamp(1.4rem, 3vw, 2.4rem);
+}
+
+.code pre {
+  min-height: 11.6rem;
+  padding: 1.3rem 0;
+  border-radius: var(--panel);
+  background: #0f1522;
+  color: #edf1f7;
+  font-size: clamp(0.8rem, 1.15vw, 1.02rem);
+  line-height: 1.8;
+  overflow-x: auto;
+}
+
+.code code {
+  display: grid;
+  min-width: max-content;
+}
+
+.code span {
+  display: block;
+  padding-inline: 1.5rem;
+  overflow: clip;
+}
+
+.added {
+  background: var(--mint);
+  color: #0f1522;
+}
+
+.code p {
+  min-height: 6.6rem;
+  margin-top: 1rem;
+  font-size: 1.12rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 860px) {
+  .models {
+    grid-template-columns: 1fr;
+  }
+
+  .tiles,
+  .model:last-child .tiles {
+    grid-template-columns: repeat(20, 1fr);
+  }
+
+  .code {
+    grid-template-columns: 1fr;
+  }
+}

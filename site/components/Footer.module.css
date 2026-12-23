@@ -1,0 +1,38 @@
+.footer {
+  border-top: 1px solid var(--line);
+  padding-block: 3rem 3.5rem;
+  color: var(--soft);
+  font-size: 0.97rem;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 2.5rem clamp(2rem, 6vw, 6rem);
+}
+
+.about {
+  max-width: 48ch;
+}
+
+.footer nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.2rem 1.5rem;
+}
+
+.footer a {
+  padding-block: 0.3rem;
+  text-decoration: none;
+}
+
+.footer a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+@media (max-width: 760px) {
+  .row {
+    grid-template-columns: 1fr;
+  }
+}

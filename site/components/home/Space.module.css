@@ -1,0 +1,153 @@
+.frame {
+  --mark: #ffffff;
+  --line-lost: #ff2f63;
+}
+
+/* The sky and what lies over it are as large as the whole top of the page. */
+.sky,
+.over {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.sky {
+  z-index: -1;
+}
+
+.front {
+  position: relative;
+  height: 100%;
+}
+
+.over {
+  overflow: clip;
+  pointer-events: none;
+}
+
+.robot {
+  composes: robot from "../Chamber.module.css";
+}
+
+.again {
+  composes: again from "../Chamber.module.css";
+}
+
+/* It stands beside the caption. */
+.front .again {
+  bottom: -3.2rem;
+  padding-right: 0;
+}
+
+.ring,
+.tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.ring {
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  pointer-events: auto;
+}
+
+.ring::before,
+.ring::after {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border: 5px solid var(--line-lost);
+  border-radius: 50%;
+}
+
+.ring::before {
+  background: #ffffff;
+  transition: transform 0.2s var(--ease), background-color 0.2s;
+}
+
+.ring::after {
+  z-index: -1;
+  border-width: 2px;
+  opacity: 0;
+}
+
+.ring:hover::before,
+.ring:focus-visible::before {
+  background: var(--line-lost);
+  transform: scale(1.25);
+}
+
+.tip > span {
+  display: block;
+  width: max-content;
+  max-width: 17rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--press);
+  background: #ffffff;
+  color: #0f1522;
+  font-size: 0.92rem;
+  line-height: 1.35;
+  transform: translate(-50%, calc(-100% - 16px));
+}
+
+.tip > span[data-lost] {
+  background: #b50d38;
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ring::before {
+    animation: found 0.5s var(--ease) backwards;
+  }
+
+  .ring::after {
+    animation: ring 3s ease-out 0.4s infinite;
+  }
+}
+
+@keyframes found {
+  from {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+@keyframes ring {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+}
+
+@media (max-width: 960px) {
+  .front .again {
+    right: auto;
+    left: var(--edge);
+    bottom: -3rem;
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .ring::before,
+  .ring::after {
+    inset: 13px;
+  }
+
+  .ring::before {
+    border-width: 4px;
+  }
+}
