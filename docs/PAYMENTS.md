@@ -28,7 +28,7 @@ That already shows the problem. The pretend AI looks careful: when a refund gets
 
 These are few runs. They show that it happens with each of the three, not which model is best, and 0 of 60 doesn't mean never. The whole comparison cost $3.34.
 
-**At a normal failure rate, ordinary testing saw nothing.** We ran the same example as it comes, with Haiku 5.5 and 1 in 100 refund calls without an answer. In 50 ordinary runs, nobody was refunded twice. ForkOdds then forked the one run that had trouble, and 7 of 300 forked runs ended in a double refund. That gives about 1 in 330 days. The range is wide, 1 in 5,000 to 1 in 14, because 7 is few. This took 23 minutes and $0.43.
+**At a normal failure rate, ordinary testing saw nothing.** We ran the same example as it comes, with Haiku 5.5 and 1 in 100 refund calls without an answer. In 50 ordinary runs, nobody was refunded twice. ForkOdds then played 300 more with extra failures, many of them copied from moments when trouble had begun, and 7 ended in a double refund. Corrected for that extra bad luck, it is about 1 in 330 days. The range is wide, 1 in 5,000 to 1 in 14, because 7 is few. This took 23 minutes and $0.43.
 
 ## Test your own agent
 
