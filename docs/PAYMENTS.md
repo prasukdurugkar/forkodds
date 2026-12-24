@@ -28,7 +28,7 @@ That already shows the problem. The pretend AI looks careful: when a refund gets
 
 **One line in the agent's code did.** It gives each refund a key, as shown in [How to make an agent safe](#how-to-make-an-agent-safe). Razorpay then recognises the second try.
 
-These are few runs. They show that it happens with each of the three, not which model is best, and 0 of 60 doesn't mean never. The whole comparison cost $3.34.
+These are few runs, against a pretend Razorpay that was [a little kinder than the real one](#what-a-real-razorpay-test-account-did). They show that it happens with each of the three, not which model is best, and 0 of 60 doesn't mean never. The whole comparison cost $3.34.
 
 **At a normal failure rate, ordinary testing saw nothing.** We ran the same example as it comes, with Haiku 5.5 and 1 in 100 refund calls without an answer. In 50 ordinary runs, nobody was refunded twice. ForkOdds then played 300 more with extra failures, many of them copied from moments when trouble had begun, and 7 ended in a double refund. Corrected for that extra bad luck, it is about 1 in 330 days. The range is wide, 1 in 5,000 to 1 in 14, because 7 is few. This took 23 minutes and $0.43. With version 0.4.0, which plays more days at the same time, the same test took 10 minutes and $0.44, and also gave about 1 in 330.
 
@@ -114,13 +114,36 @@ reason = "two mugs missing"
 | Same key, same request | Refunds once | Refunds once |
 | Same key, another request | Refused | Refused |
 | Same key while the first is still running | Refused, status 409 | Refused, status 409 |
-| Another refund while one is still running | Refused, status 429 | Refused |
+| Another refund without a key, while one is still running | Refused, status 429 | **Both are paid**, if the payment has enough left |
 | Same receipt twice | | Refused |
 | Requests | Refunds, charges, PaymentIntents | Refunds, payments |
 
-This follows [Stripe's](https://docs.stripe.com/api/refunds) and [Razorpay's](https://razorpay.com/docs/api/refunds/) public documentation, as read in December 2026. Neither company made or checked this. If you have a Razorpay test account, `tests/real_razorpay.py` asks it and the pretend one the same questions, and shows what differs.
+This follows [Stripe's](https://docs.stripe.com/api/refunds) and [Razorpay's](https://razorpay.com/docs/api/refunds/) public documentation, as read in December 2026. Neither company made or checked this. For Razorpay, we also [asked a real test account](#what-a-real-razorpay-test-account-did).
 
 Stripe's official MCP server has no tool of its own for refunds, and asks a person to confirm them. So the tool names for Stripe are ours.
+
+## What a real Razorpay test account did
+
+On 24 December 2026 we asked a real Razorpay account in test mode the same 10 questions as the pretend one: the same key twice, a key that is too short, more than is left, and so on. Two of the answers had other words than ours, and one had a full stop too many. Now all 10 are the same.
+
+Then we sent a refund, looked for it while Razorpay was still working on it, and sent it again. The test account took about 1.5 seconds for a refund.
+
+| Two refunds without a key, for the same payment | |
+|---|---|
+| Tries | 22 |
+| **Both were paid** | **20** |
+| The second was refused | 2, both sent at almost the same moment as the first |
+| The look showed nothing, and both were paid | 12 |
+
+- **The look showed nothing for the first 0.5 to 0.7 seconds.** Later it did, but the second refund was still accepted.
+- **With one key for both, only one was paid.** The other got "Another request with the same idempotency key is still in progress."
+- **Never more than was paid.** Two refunds that were too much together: the second was refused.
+
+Until then, our pretend Razorpay refused a second refund while the first was running. It was kinder than the real one, so the numbers for [Claude](#what-real-claude-did) above, from before that day, are probably too low.
+
+**What this doesn't show:** how often a refund at Razorpay takes longer than your agent waits. In 15 tries we also hung up before the answer came. None of those was paid twice: the refund was there at the next look, or had never been made. And test mode may differ from real payments.
+
+To repeat it with your own test account, run [`tests/real_razorpay.py`](../tests/real_razorpay.py). It refuses a key for real money.
 
 ## What is assumed
 

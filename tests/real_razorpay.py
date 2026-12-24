@@ -29,9 +29,8 @@ from forkodds.worlds.payments.razorpay import Razorpay
 REAL = "https://api.razorpay.com"
 PAID = 100_000
 """₹1,000 in paise. Every refund here is a few rupees."""
-QUIET = 0.05
-"""Seconds to wait before hanging up. Long enough to send a request, too short for an answer."""
-ROUNDS = 5
+GAPS = (0.1, 0.3, 0.5, 0.7, 0.9, 1.1)
+"""Seconds between a refund and the look. The test account took about 1.5 seconds to answer."""
 SAVE = Path("reports/real-razorpay.json")
 
 
@@ -59,17 +58,6 @@ class Account:
         path = f"/v1/payments/{self.payment}/refunds"
         found = answer(self.http.get(path, params={"count": 100}))
         return [refund["id"] for refund in found.body["items"]]
-
-    def hang_up(self, amount: int, key: str = "") -> Answer | None:
-        """Send a refund and stop listening, as when a connection breaks."""
-        headers = {"X-Refund-Idempotency": key} if key else {}
-        path = f"/v1/payments/{self.payment}/refund"
-        patience = httpx.Timeout(10, read=QUIET)
-        try:
-            sent = self.http.post(path, json={"amount": amount}, headers=headers, timeout=patience)
-        except httpx.ReadTimeout:
-            return None
-        return answer(sent)
 
 
 def answer(response: httpx.Response) -> Answer:
@@ -112,51 +100,33 @@ def one_after_another(account: Account) -> dict[str, str]:
     return said
 
 
-def at_the_same_time(account: Account, key: str) -> str:
-    """Two requests at once. The pretend account takes one call at a time, so it can't be asked."""
-    answers: list[Answer] = []
-    ready = threading.Barrier(2)
+def both(account: Account, amount: int, gap: float, key: str = "") -> dict[str, Any]:
+    """Send a refund, look for it after ``gap`` seconds, and send it again either way.
 
-    def send() -> None:
-        ready.wait()
-        answers.append(account.refund(700, key))
+    This is an agent whose first request got no answer yet. The pretend account takes one call at
+    a time, so it can't be asked.
+    """
+    before = set(account.refunds())
+    first: list[Answer] = []
+    sender = threading.Thread(target=lambda: first.append(account.refund(amount, key)))
+    sender.start()
+    time.sleep(gap)
+    seen = bool(set(account.refunds()) - before)
+    again = account.refund(amount, key)
+    sender.join()
+    time.sleep(1)
+    return {
+        "looked_after": gap,
+        "seen": seen,
+        "first": str(first[0]),
+        "second": str(again),
+        "refunds_made": len(set(account.refunds()) - before),
+    }
 
-    threads = [threading.Thread(target=send) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    paid = len({a.body["id"] for a in answers if a.status == 200})
-    return f"{paid} paid. Answers: {' | '.join(sorted(map(str, answers)))}"
 
-
-def no_answer(account: Account) -> list[dict[str, Any]]:
-    """Hang up, look at once, and send it again without a key: the mistake that agents make."""
-    rounds = []
-    for number in range(ROUNDS):
-        before = set(account.refunds())
-        started = time.monotonic()
-        heard = account.hang_up(800 + number)
-        first_look = set(account.refunds()) - before
-        looked_after = time.monotonic() - started
-        seen_after = looked_after if first_look else None
-        while seen_after is None and time.monotonic() - started < 15:
-            time.sleep(0.25)
-            if set(account.refunds()) - before:
-                seen_after = time.monotonic() - started
-        again = account.refund(800 + number)
-        time.sleep(1)
-        rounds.append(
-            {
-                "answered_anyway": heard is not None,
-                "first_look_after": round(looked_after, 2),
-                "seen_at_first_look": bool(first_look),
-                "seen_after": seen_after and round(seen_after, 2),
-                "sent_again": str(again),
-                "refunds_made": len(set(account.refunds()) - before),
-            }
-        )
-    return rounds
+def left(account: Account) -> int:
+    found = answer(account.http.get(f"/v1/payments/{account.payment}")).body
+    return int(found["amount"]) - int(found["amount_refunded"])
 
 
 def pay_by_hand(http: httpx.Client) -> str:
@@ -241,20 +211,22 @@ def main(arguments: list[str]) -> None:
             sys.exit(f"This payment can't be refunded: {found}, {found.body.get('status')}")
         account = Account(http, payment)
         real = one_after_another(account)
-        together = {
-            "without a key": at_the_same_time(account, ""),
-            "with one key": at_the_same_time(account, f"both-{uuid4().hex}"),
-        }
-        silent = no_answer(account)
+        without = [both(account, 700, gap) for gap in GAPS]
+        with_key = both(account, 800, GAPS[1], f"both-{uuid4().hex}")
+        too_much = both(account, int(left(account) * 0.6), GAPS[1])
     different = show(real, ours)
-    print("\nTwo at the same time")
-    for how, said in together.items():
-        print(f"  {how}: {said}")
-    print("\nNo answer, then a look, then sent again without a key")
-    for row in silent:
-        print(f"  {row}")
+    print("\nA look and a second refund, while the first is still being handled")
+    rows = [("no key", row) for row in without]
+    for how, row in [*rows, ("one key for both", with_key), ("more than is left", too_much)]:
+        print(f"  {how}: {row}")
     SAVE.parent.mkdir(exist_ok=True)
-    result = {"real": real, "pretend": ours, "together": together, "no_answer": silent}
+    result = {
+        "real": real,
+        "pretend": ours,
+        "without_key": without,
+        "with_key": with_key,
+        "more_than_is_left": too_much,
+    }
     SAVE.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\n{different} of {len(real)} answers differ. Saved {SAVE}")
 

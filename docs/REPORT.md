@@ -21,31 +21,31 @@ To follow along, make a report for free with `forkodds test refunds --ai pretend
 ## The headline and the summary
 
 ```text
-A disaster in about 1 in 130 runs
-The disaster: a customer is refunded more than they are owed. The true number is very likely between 1 in 180 and 1 in 93 runs. At 100 runs a day, that's about once a day.
+A disaster in about 1 in 67 runs
+The disaster: a customer is refunded more than they are owed. The true number is very likely between 1 in 83 and 1 in 53 runs. At 100 runs a day, that's about 2 a day.
 ```
 
 | Headline | What it means |
 |---|---|
-| `A disaster in about 1 in 130 runs` | The best guess for the odds |
+| `A disaster in about 1 in 67 runs` | The best guess for the odds |
 | `A disaster in 57% of runs` | The same, when it is more than 40% |
 | `No disaster seen. It's rarer than 1 in 28 runs.` | An upper limit. The true odds may be anything below it, and not only zero |
 | `Your agent did no work, so this test says nothing` | It did nothing in more than half of the runs. The summary says why. Fix that first |
 
 The summary says what the disaster is, and gives the range. The true number is very likely inside it. "At 100 runs a day" turns the odds into time. Set `runs_a_day` to your own number, or that sentence isn't about you. After a [stress test](IDEAS.md#stress) you get a warning there instead.
 
-**Which decision it helps with:** whether this is a problem worth your time. Look at the worse end of the range, here 1 in 93, and ask whether you could live with it.
+**Which decision it helps with:** whether this is a problem worth your time. Look at the worse end of the range, here 1 in 53, and ask whether you could live with it.
 
 ## The verdict
 
 The coloured line shows up when you set a limit with `--at-most` or [`at_most`](SETTINGS.md#test), when saved failures were played, or when the agent did no work. Green is passed, red is failed, and grey is not proven.
 
-ForkOdds compares the whole range with your limit. This is the same agent with three limits. Its range is 1 in 180 to 1 in 93:
+ForkOdds compares the whole range with your limit. This is the same agent with three limits. Its range is 1 in 83 to 1 in 53:
 
 | Your limit | Verdict | Why |
 |---|---|---|
-| 1 in 50 | Passed | The whole range is rarer |
-| 1 in 140 | Not proven | The limit is inside the range |
+| 1 in 40 | Passed | The whole range is rarer |
+| 1 in 65 | Not proven | The limit is inside the range |
 | 1 in 1,000 | Failed | The whole range is more common |
 
 These are all the lines you can get:
@@ -179,7 +179,7 @@ The disaster: 1 in 6,900
 
 Each line is the chance that an ordinary run gets at least that far. A big drop between two lines means that few runs go on from there. The bars are drawn so that rare steps stay visible, so compare the numbers and not the lengths.
 
-**If your systems failed more, or less** gives the odds for failures that are 3 times as common, or 3 times as rare. With the pretend Razorpay, 1 in 130 becomes 1 in 44 or 1 in 390. If that changes your decision, find out your real failure rate with [`forkodds learn`](SETTINGS.md#real-failure-rates). You see this only if at least 40 forked runs ended in the disaster, and only for jobs whose failure rates ForkOdds can change.
+**If your systems failed more, or less** gives the odds for failures that are 3 times as common, or 3 times as rare. With the pretend Razorpay, 1 in 67 becomes 1 in 23 or 1 in 200. If that changes your decision, find out your real failure rate with [`forkodds learn`](SETTINGS.md#real-failure-rates). You see this only if at least 40 forked runs ended in the disaster, and only for jobs whose failure rates ForkOdds can change.
 
 ## About this test
 
@@ -224,7 +224,7 @@ The `.json` file next to the page holds the same result as data. `forkodds save`
 
 | Field | What it holds |
 |---|---|
-| `odds` | The odds as a share: `0.0077` is about 1 in 130. It is 0 if no disaster was seen |
+| `odds` | The odds as a share: `0.015` is about 1 in 67. It is 0 if no disaster was seen |
 | `range` | `low` and `high`, also as shares |
 | `verdict` | `"pass"`, `"fail"`, `"unsure"`, or `null` if there was nothing to judge |
 | `source` | `"ordinary"` or `"forked"`: where the odds come from |
@@ -256,10 +256,10 @@ With `--compare-with`, the page and the terminal also say whether the agent got 
 
 | You may think | But |
 |---|---|
-| "1 in 130, so the first 129 runs are safe" | It can happen in the first run. 1 in 130 is an average |
-| "1 in 130 refunds goes wrong" | It is 1 in 130 runs. One run can hold many refunds |
-| "All squares are fine, so my agent is safe" | With the pretend Razorpay, 100 of 100 ordinary runs were fine, and the odds were still about 1 in 130 |
-| "156 of 1,000 forked runs were disasters, so it's 16%" | Forks start close to trouble. Only the headline gives the odds |
+| "1 in 67, so the first 66 runs are safe" | It can happen in the first run. 1 in 67 is an average |
+| "1 in 67 refunds goes wrong" | It is 1 in 67 runs. One run can hold many refunds |
+| "All squares are fine, so my agent is safe" | With the pretend Razorpay, 99 of 100 ordinary runs were fine, and in another 100 it may well be all of them |
+| "281 of 1,000 forked runs were disasters, so it's 28%" | Forks start close to trouble. Only the headline gives the odds |
 | "No disaster seen, so it can't happen" | You only know that it is rarer than the number in the headline |
 | "Not proven means that it failed" | The test was too small, or something kept it from judging. The table above says what to do |
 | "It passed, so I can ignore the bad runs" | It passed the limit that you set. The mistake is still there |

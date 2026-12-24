@@ -117,8 +117,8 @@ Test your own agent:  https://github.com/prasukdurugkar/forkodds/blob/main/docs/
 The second command reads that file, and tests:
 
 ```text
-A disaster in about 1 in 130 runs
-The disaster: a customer is refunded more than they are owed. The true number is very likely between 1 in 180 and 1 in 93 runs. At 100 runs a day, that's about once a day.
+A disaster in about 1 in 67 runs
+The disaster: a customer is refunded more than they are owed. The true number is very likely between 1 in 83 and 1 in 53 runs. At 100 runs a day, that's about 2 a day.
 
 How to fix this: Give every action one fixed key.
 In all 3 bad runs, create_refund got no answer. The agent looked whether it had worked, saw nothing yet, and sent it again. Then both went through. Looking first is a good habit, but it can't show something that is still on its way. Each had a different key, so the system took them for two separate ones.

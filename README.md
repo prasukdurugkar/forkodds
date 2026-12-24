@@ -163,6 +163,10 @@ The test cost $2.89 and took 67 minutes. In each of the three disasters that the
 
 We put Claude Haiku 5.5, Sonnet 5.6 and Opus 5.6 in the same small refund agent, with Razorpay's own library and a pretend Razorpay that often answered too late. **Each of them refunded somebody twice**, on 8 of 160 days in all. Every time, Claude looked first, saw no refund yet, and sent it again. One line of code, a key for each refund, brought that to 0 of 60 days with the same bad luck. [The numbers, and what they don't show](https://github.com/prasukdurugkar/forkodds/blob/main/docs/PAYMENTS.md#what-real-claude-did)
 
+### The real Razorpay, in test mode
+
+Would Razorpay stop the second refund by itself? We asked a real test account. While it was still working on a refund, we looked for it and sent it again. **In 20 of 22 tries, both were paid.** With one key for both, only one was. [What we asked, and what this doesn't show](https://github.com/prasukdurugkar/forkodds/blob/main/docs/PAYMENTS.md#what-a-real-razorpay-test-account-did)
+
 ### An agent somebody else built
 
 [goose](https://github.com/aaif-goose/goose) is an open-source agent. It did 1,005 refunds with the tools of Razorpay's official MCP server, in front of a pretend Razorpay where one in four refund calls got no answer. **No customer was refunded twice**, and four were left without a refund, which goose said each time. The test also found two habits to watch, such as an AI that invents the same "random" refund key again on another day. [Results, limits and how to run it](https://github.com/prasukdurugkar/forkodds/tree/main/examples/razorpay)

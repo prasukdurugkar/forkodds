@@ -2,6 +2,8 @@
 
 ## Not published yet
 
+- The pretend Razorpay now does what a real Razorpay test account did. It no longer refuses a second refund without a key while the first is on its way. So the odds for Razorpay refunds go up: with the pretend AI, from about 1 in 130 runs to about 1 in 67. A comparison with an older report says that the test changed.
+- New: `tests/real_razorpay.py` asks a real Razorpay test account and the pretend one the same questions. [What it found](docs/PAYMENTS.md#what-a-real-razorpay-test-account-did)
 - Fixed: `forkodds test refunds-no-reference --ai pretend` tested nothing. The pretend AI sent a reference that this older bank has no place for, so every payment was refused.
 - The report page shows the answer of `--compare-with`: worse, better, or no clear change. Before, only the terminal did.
 - New: `forkodds --version`.

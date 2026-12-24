@@ -100,12 +100,17 @@ def test_no_answer_hides_what_happened_and_a_look_shows_it(
     assert world.at_risk() == 0
 
 
-def test_a_slow_refund_cannot_be_seen_and_blocks_another_one(company: str) -> None:
+def test_a_slow_refund_cannot_be_seen_and_only_stripe_blocks_another_one(company: str) -> None:
     world = PAYMENTS[company]()
     refund(world, LATE, 2, idempotency_key=KEY)  # Goes through three calls later.
     assert look(world) == []
     assert world.at_risk() == pytest.approx(0.6)
     busy = refund(world)
+    if company == "razorpay":  # As a real test account did.
+        assert world.outcome == ""
+        look(world)
+        assert world.loss() == 1
+        return
     assert world.outcome == "refused"
     assert "another" in busy
     assert len(look(world)) == 1
@@ -129,10 +134,17 @@ def test_looking_first_does_not_protect_against_a_slow_refund(company: str) -> N
     assert world.failed()
 
 
+def test_razorpay_never_pays_back_more_than_was_paid_while_one_is_on_its_way() -> None:
+    world = PAYMENTS["razorpay"]()
+    refund(world, LATE, 2, case=3)  # The whole payment.
+    assert "total refund amount is greater" in refund(world, case=3)
+    assert world.outcome == "refused"
+
+
 def test_razorpay_refuses_bad_keys_and_repeated_receipts() -> None:
     world = PAYMENTS["razorpay"]()
-    for key in ("short", "has a space in it"):
-        assert "invalid" in refund(world, idempotency_key=key)
+    assert "at least 10 characters" in refund(world, idempotency_key="short")
+    assert "must only contain" in refund(world, idempotency_key="has a space in it")
     refund(world, receipt="r-1")
     assert "Duplicate receipt" in refund(world, case=1, receipt="r-1")
     assert len(world.refunds) == 1
@@ -149,10 +161,12 @@ def test_customers_left_without_a_refund_are_reported(company: str) -> None:
 
 def test_the_free_robot_looks_first_and_still_pays_twice(company: str) -> None:
     make = PAYMENTS[company]
-    # A slow refund that lands exactly between the look and the second try, for six of the eight
-    # payments: the other two haven't enough left. 6 * 0.01 / 3 / 3 is 1 in 150.
+    # A slow refund that the look can't show, for six of the eight payments: the other two haven't
+    # enough left. It lands one, two or three calls later. The look shows it after one. Stripe
+    # turns the second try down unless the first has landed by then, so only two is harmful there.
+    harmful = {"stripe": 1, "razorpay": 2}[company]
     report = study(AgentProcess(make, careless(make())), Plan(200, 200, 10), 1)
-    assert report.range.low <= 6 * 0.01 / 9 <= report.range.high
+    assert report.range.low <= 6 * 0.01 / 9 * harmful <= report.range.high
     assert report.forked_disasters > 0
 
 

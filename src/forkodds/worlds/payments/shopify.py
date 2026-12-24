@@ -124,9 +124,6 @@ query = """mutation Refund($input: RefundInput!, $key: String!) {
         said = self.send(order, amount, "", {"cancel": True})
         return said if isinstance(said, str) else {"job": {"id": _job(order), "done": False}}
 
-    def moving(self, order: str) -> int:
-        return sum(refund.amount for refund in self.slow if refund.payment == order)
-
     def check(self, payment: str, amount: int, more: Mapping[str, Any]) -> None:
         if amount > self.left(payment) - self.moving(payment) and not more.get("over"):
             raise self.refuse("too much")

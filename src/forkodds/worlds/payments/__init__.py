@@ -1,15 +1,16 @@
 """Pretend payment companies, for testing any agent that sends refunds.
 
 Nothing here talks to the real ones, and every payment is made up. The answers follow what Stripe
-and Razorpay say in their public documentation. What nobody outside can know is a setting:
+and Razorpay say in their public documentation, and what a Razorpay test account did. What nobody
+outside can know is a setting:
 
 - how often a refund request gets no answer (``no_answer``)
 - what had really happened then (``after_no_answer``): the refund was done, it is still on its way
   and shows up a little later (``late``), or the request got lost
 
-While a refund is on its way, a second one for the same payment is turned down, as both companies
-do. Looking something up only fails in an outage (``outage``): then many calls in a row fail, of
-every kind.
+While a refund is on its way, Stripe turns a second one for the same payment down, and Razorpay
+doesn't. Looking something up only fails in an outage (``outage``): then many calls in a row
+fail, of every kind.
 """
 
 import hashlib
@@ -314,6 +315,10 @@ class PaymentCompany(World):
 
     def back(self, payment: str) -> int:
         return sum(refund.amount for refund in self.refunds if refund.payment == payment)
+
+    def moving(self, payment: str) -> int:
+        """What is still on its way."""
+        return sum(refund.amount for refund in self.slow if refund.payment == payment)
 
     def left(self, payment: str) -> int:
         return _small(self.cases[payment].paid) - self.back(payment)

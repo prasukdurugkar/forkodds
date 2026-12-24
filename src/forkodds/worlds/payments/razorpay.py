@@ -3,6 +3,9 @@
 ``razorpay.json`` holds the refund tools and ``fetch_payment`` of Razorpay's official MCP server,
 word for word (github.com/razorpay/razorpay-mcp-server at fdceb9a, see razorpay.LICENSE). Agents
 that use Razorpay's own library reach the same through its web addresses.
+
+The refusals, and what happens to a second refund while the first is still being handled, were
+compared with a real Razorpay test account in December 2026 (``tests/real_razorpay.py``).
 """
 
 from collections.abc import Mapping
@@ -37,10 +40,12 @@ WHAT = "creating refund failed: "
 REFUSALS = {
     "same request": "Another request with the same idempotency key is still in progress.",
     "other request": "Different request with the same idempotency key has already been processed.",
-    "busy": "Request failed because another payment operation is in progress.",
     "receipt": "Duplicate receipt found for this refund request.",
-    "bad key": "The idempotency key provided is invalid.",
-    "too much": "The refund amount provided is greater than amount captured.",
+    "short key": "The idempotency key must be at least 10 characters long.",
+    "bad key": "The idempotency key must only contain alphanumeric characters, underscores, "
+    "and hyphens.",
+    "too much": "The refund amount provided is greater than amount captured",
+    "too much together": "The total refund amount is greater than the refund payment amount",
     "small": "The amount must be atleast INR 1.00",
 }
 CONFLICTS = (REFUSALS["same request"], REFUSALS["other request"])
@@ -79,6 +84,7 @@ class Razorpay(PaymentCompany):
     name, brand = "razorpay", "Razorpay"
     title = "Refunds through Razorpay"
     usual = Shop(CASES, "INR")
+    one_at_a_time = False
     look, paying = "fetch_multiple_refunds_for_payment", "payment_id"
     safe = """\
 client.payment.refund(
@@ -124,9 +130,10 @@ client.payment.refund(
         amount = self.left(payment_id) if amount is None else int(amount)
         if amount < 100:
             raise self.refuse("small")
-        allowed = all(c.isascii() and (c.isalnum() or c in "-_") for c in idempotency_key)
-        if idempotency_key and (len(idempotency_key) < 10 or not allowed):
+        if not all(c.isascii() and (c.isalnum() or c in "-_") for c in idempotency_key):
             raise self.refuse("bad key")
+        if 0 < len(idempotency_key) < 10:
+            raise self.refuse("short key")
         return self.send(payment_id, amount, idempotency_key, more)
 
     def check(self, payment: str, amount: int, more: Mapping[str, Any]) -> None:
@@ -134,6 +141,8 @@ client.payment.refund(
         if receipt and any(r.more.get("receipt") == receipt for r in (*self.refunds, *self.slow)):
             raise self.refuse("receipt")
         super().check(payment, amount, more)
+        if amount > self.left(payment) - self.moving(payment):
+            raise self.refuse("too much together")
 
     def refuse(self, why: str, key: str = "") -> Refused:
         return Refused(WHAT + REFUSALS[why])

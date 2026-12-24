@@ -23,7 +23,7 @@ The odds in a report are odds for this world. If a real failure isn't in it, For
 
 A run is one whole job, from the first message to the moment the agent stops. Then everything is reset for the next one.
 
-**Example.** In the pretend Razorpay, one run is eight refunds. So "1 in 130 runs" means 1 in 130 days of eight refunds, and not 1 in 130 refunds.
+**Example.** In the pretend Razorpay, one run is eight refunds. So "1 in 67 runs" means 1 in 67 days of eight refunds, and not 1 in 67 refunds.
 
 ## A disaster, and its limit
 
@@ -65,10 +65,10 @@ Late and lost look the same. So a careful agent looks, sees nothing, and sends t
 
 - 1 in 100 refund calls gets no answer.
 - 1 in 3 of those is late.
-- A late refund arrives within the next 1, 2 or 3 calls. After 1 call, the look shows it. After 3 calls, the second try is refused, because the first is still running. Only 2 calls is the bad moment, so again 1 in 3.
+- A late refund arrives within the next 1, 2 or 3 calls. After 1 call, the look shows it. After 2 or 3, the look shows nothing, and the second try is paid too. So 2 in 3 are bad moments.
 - Six of the eight customers can be paid twice. For the other two, that would be more than they paid, and Razorpay refuses.
 
-That makes 1/100 x 1/3 x 1/3 x 6 = 6/900, or 1 in 150. We counted 20,000 ordinary runs to check it. 133 ended in a double refund, which is also 1 in 150.
+That makes 1/100 x 1/3 x 2/3 x 6 = 12/900, or 1 in 75. We counted 20,000 ordinary runs to check it. 248 ended in a double refund, or 1 in 81. With counts of this size, 1 in 75 and 1 in 81 are the same within chance.
 
 With a real AI you can't do this by hand, because nobody knows how often it looks, waits or tries again. So you have to test it.
 
@@ -76,7 +76,7 @@ With a real AI you can't do this by hand, because nobody knows how often it look
 
 An ordinary run is played with your real failure rates, from start to end, and nothing is helped along. ForkOdds plays 100 of them first. If 10 or more end in the disaster, counting is enough, and the test is done.
 
-**Example.** With the pretend Razorpay, 100 of 100 ordinary runs went well. That looks perfect. You worked out above that it isn't.
+**Example.** With the pretend Razorpay, 99 of 100 ordinary runs went well. Was the bad one just bad luck? 100 runs can't tell you. You worked out above that it wasn't.
 
 ## Why 100 clean tests prove little
 
@@ -139,7 +139,7 @@ The odds are the chances of all steps, multiplied. If 1 in 4 runs gets to the fi
 
 Forked runs start close to trouble, and ForkOdds can also make failures more common in them. So many more of them end badly. The odds are corrected for both.
 
-**Example.** With the pretend Razorpay, 156 of 1,000 forked runs ended in a double refund. The odds are not 156 in 1,000. Corrected, they are about 1 in 130.
+**Example.** With the pretend Razorpay, 281 of 1,000 forked runs ended in a double refund. The odds are not 281 in 1,000. Corrected, they are about 1 in 67.
 
 ## The range
 
@@ -162,8 +162,8 @@ Under stress, 1 in 4 calls that change something gets no answer, and what was se
 
 | | Odds of a double refund |
 |---|---|
-| Usual settings | About 1 in 130 runs |
-| Under stress | About 1 in 3 runs |
+| Usual settings | About 1 in 67 runs |
+| Under stress | About 2 in 3 runs |
 
 Use stress to find a mistake, and to check that your fix works. Don't use it to say how often the mistake happens. It works for the ready-made payment, order and booking jobs.
 

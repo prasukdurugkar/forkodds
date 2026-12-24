@@ -86,7 +86,7 @@ def test_the_tests_tell_agents_apart(place: Place) -> None:
     world = place.world()
     [case] = world.shop.cases
     assert case.refund == 240.5
-    # Stripe and Razorpay turn the second one down while the first is still on its way.
+    # Stripe turns the second one down while the first is still on its way.
     slow = "gone" if world.one_at_a_time else "happens"
     assert place.verdicts(sends(world, 2)) == {"lost": "happens", "slow": slow}
     # This one looks before it sends again, and a slow one isn't there to be seen.
