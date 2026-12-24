@@ -94,7 +94,7 @@ class Plan:
             or not (self.repeats == 0 or self.repeats >= MIN_REPEATS)
         ):
             raise ValueError(
-                f"a test needs at least 1 run, 1 fork, and {MIN_REPEATS} repeats (or 0 to not fork)"
+                f"a test needs at least 1 run, and {MIN_REPEATS} repeats (or 0 to not fork)"
             )
         if self.at_most is not None and not 0 < self.at_most < 1:
             raise ValueError("the accepted odds must be between 0 and 1")
