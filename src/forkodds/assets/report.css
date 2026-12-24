@@ -30,6 +30,8 @@ section > p, .note { max-width: 66ch; margin-top: 0.5rem; }
 .squares .disaster, .key.disaster::before { background: var(--loss); }
 .keys { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin-top: 0.7rem; font-size: 0.95rem; }
 .key::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.45em; background: var(--calm); }
+.compared { padding: 1.2rem 1.5rem 1.3rem; background: #fff; border-left: 6px solid var(--quiet); }
+.compared.worse { border-color: var(--loss); }
 .found { margin-top: 1rem; }
 .found li { display: grid; grid-template-columns: 7rem 1fr; gap: 1rem; padding: 0.45rem 0; border-top: 1px solid #c3d0ca; }
 .found b { font-weight: 600; font-variant-numeric: tabular-nums; }

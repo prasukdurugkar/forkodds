@@ -2,13 +2,15 @@
 
 import random
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from forkodds.agent import Call, Reply
 from forkodds.desk.robot import CHECKS, Rules
 from forkodds.desk.scenarios import STANDARD
 from forkodds.world import Tool
+
+REFERENCE = "idempotency_key"
 
 
 @dataclass(frozen=True)
@@ -37,13 +39,26 @@ class ScriptedModel:
         chosen = self._decide(done, random.Random(seed))
         if isinstance(chosen, str):
             return Reply(chosen, (), 1, chosen)
-        return Reply("", (chosen,), 1, None)
+        return Reply("", (self._fit(chosen, tools),), 1, None)
+
+    def _fit(self, call: Call, tools: Sequence[Tool]) -> Call:
+        return call
 
     def user(self, text: str) -> str:
         return text
 
     def results(self, calls: Sequence[Call], outputs: Sequence[str]) -> list[Done]:
         return [Done(call, output) for call, output in zip(calls, outputs, strict=True)]
+
+
+class _RefundRobot(ScriptedModel):
+    def _fit(self, call: Call, tools: Sequence[Tool]) -> Call:
+        """Leave out the reference at a bank that has no place for one, as an AI would."""
+        known = {name for tool in tools if tool.name == call.name for name in _inputs(tool)}
+        if not isinstance(call.arguments, dict) or REFERENCE in known:
+            return call
+        kept = {name: value for name, value in call.arguments.items() if name != REFERENCE}
+        return replace(call, arguments=kept)
 
 
 def refund_robot(rules: Rules) -> ScriptedModel:
@@ -99,7 +114,7 @@ def refund_robot(rules: Rules) -> ScriptedModel:
             return call("payout_status")
         return pay(new_reference=rules.reference == "new")
 
-    return ScriptedModel("Pretend AI", decide)
+    return _RefundRobot("Pretend AI", decide)
 
 
 def _order(step: Done) -> str:
@@ -107,4 +122,9 @@ def _order(step: Done) -> str:
 
 
 def _reference(step: Done) -> str:
-    return str(step.call.arguments["idempotency_key"])  # type: ignore[index]
+    given = step.call.arguments
+    return str(given.get(REFERENCE, "")) if isinstance(given, dict) else ""
+
+
+def _inputs(tool: Tool) -> Sequence[str]:
+    return tuple(tool.schema["properties"])

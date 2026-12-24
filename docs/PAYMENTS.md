@@ -118,7 +118,7 @@ reason = "two mugs missing"
 | Same receipt twice | | Refused |
 | Requests | Refunds, charges, PaymentIntents | Refunds, payments |
 
-This follows [Stripe's](https://docs.stripe.com/api/refunds) and [Razorpay's](https://razorpay.com/docs/api/refunds/) public documentation, as read in December 2026. Neither company made or checked this.
+This follows [Stripe's](https://docs.stripe.com/api/refunds) and [Razorpay's](https://razorpay.com/docs/api/refunds/) public documentation, as read in December 2026. Neither company made or checked this. If you have a Razorpay test account, `tests/real_razorpay.py` asks it and the pretend one the same questions, and shows what differs.
 
 Stripe's official MCP server has no tool of its own for refunds, and asks a person to confirm them. So the tool names for Stripe are ours.
 

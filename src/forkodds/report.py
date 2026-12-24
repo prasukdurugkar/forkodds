@@ -9,6 +9,7 @@ from typing import Any
 
 from forkodds.agent import GUARD
 from forkodds.study import Report, Story
+from forkodds.versions import Comparison
 from forkodds.words import between, duration, how_soon, money, one_in
 
 ASSETS = Path(__file__).parent / "assets"
@@ -33,10 +34,12 @@ MOVES = {
     "nothing": "it did nothing more about that case",
 }
 
+ALSO_CHANGED = "The test itself also changed, so part of the difference may be from that."
 
-def write(report: Report, path: Path) -> None:
+
+def write(report: Report, path: Path, comparison: Comparison | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render(report), encoding="utf-8")
+    path.write_text(render(report, comparison), encoding="utf-8")
 
 
 def headline(report: Report) -> str:
@@ -107,7 +110,7 @@ def verdict(report: Report) -> str | None:
     }[report.verdict or "unsure"]
 
 
-def render(report: Report) -> str:
+def render(report: Report, comparison: Comparison | None = None) -> str:
     judged = verdict(report)
     badge = (
         f'<p class="verdict {report.verdict or "unsure"}">{escape(judged)}</p>' if judged else ""
@@ -125,6 +128,7 @@ def render(report: Report) -> str:
 <h1>{escape(headline(report))}</h1>
 <p class="lead">{escape(summary(report))}</p>
 {badge}
+{_compared(comparison)}
 {_rechecks(report)}
 {_harms(report)}{_stories(report)}
 {_advice(report)}
@@ -141,6 +145,17 @@ def _font() -> str:
     return (
         '@font-face{font-family:"Archivo";font-weight:100 900;font-stretch:62% 125%;'
         f"src:url(data:font/woff2;base64,{data}) format('woff2')}}"
+    )
+
+
+def _compared(comparison: Comparison | None) -> str:
+    if not comparison:
+        return ""
+    lines = [*comparison.reasons] + ([] if comparison.same_setup else [ALSO_CHANGED])
+    kind = "worse" if comparison.change == "worse" else "same"
+    return (
+        f'<section class="compared {kind}"><h2>{escape(comparison.headline)}</h2>'
+        f"{''.join(f'<p>{escape(line)}</p>' for line in lines)}</section>"
     )
 
 

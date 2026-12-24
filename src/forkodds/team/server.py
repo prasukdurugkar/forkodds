@@ -671,7 +671,12 @@ def run(
         if probe.connect_ex(("127.0.0.1" if host == "0.0.0.0" else host, port)) == 0:
             from forkodds.world import WorldError
 
-            raise WorldError(f"Port {port} is in use. Try another --port.")
+            command = f"forkodds {'guard' if guard else 'team'}"
+            raise WorldError(
+                f"Port {port} is in use. If that is ForkOdds in another terminal: the guard brings "
+                "the dashboard with it, so for the same data you only need the guard. To run both, "
+                f"with a --data folder each: {command} --port {port + 1}"
+            )
     if demo:
         print(
             f"Open {address}/demo/{team.demo_code}\n\n"

@@ -249,7 +249,7 @@ If the message is `ForkOdds doesn't know what this AI costs, so it can't keep ma
 
 The dashboard and the guard say `Port ... is in use`.
 
-**Why:** another program has this port. Often it is ForkOdds itself, in another terminal. The dashboard and the guard use the same port, 8318.
+**Why:** another program has this port. Often it is ForkOdds itself, in another terminal. The dashboard and the guard use the same port, 8318, because the guard brings the dashboard with it. For the same data you only need `forkodds guard`.
 
 **What to do:** stop the other one with Ctrl+C, or choose another port: `forkodds serve --port 8400`.
 

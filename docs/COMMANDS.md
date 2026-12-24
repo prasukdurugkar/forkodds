@@ -16,7 +16,7 @@ Most people need three: `init` once, `test` after each change, and `save` when a
 | [`forkodds mcp`](#forkodds-mcp) | Let an AI assistant run tests |
 | [`forkodds validate`](#forkodds-validate) | Check the method against exact answers |
 
-`forkodds --help` lists the commands, and `forkodds test --help` the options of one. `python -m forkodds` does the same as `forkodds`.
+`forkodds --help` lists the commands, and `forkodds test --help` the options of one. `forkodds --version` says which version you have. `python -m forkodds` does the same as `forkodds`.
 
 Something went wrong? Look the message up in [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 

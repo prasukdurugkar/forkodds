@@ -231,3 +231,36 @@ def test_a_stress_test_shows_mistakes_in_a_few_runs(
 
 def test_only_ready_made_jobs_have_a_stress_test(monkeypatch: pytest.MonkeyPatch) -> None:
     assert run(monkeypatch, "test", "refunds", "--ai", "pretend", "--stress") == cli.MISTAKE
+
+
+def test_the_older_bank_works_with_the_pretend_ai(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    page = tmp_path / "r.html"
+    small = ("--runs", "40", "--repeats", "0", "--report", str(page))
+    assert run(monkeypatch, "test", "refunds-no-reference", "--ai", "pretend", *small) == 0
+    saved = json.loads(page.with_suffix(".json").read_text(encoding="utf-8"))
+    # Without references, sending again after no answer pays twice. So harm is common here.
+    assert saved["undone"] < 4
+    assert saved["disasters"] + saved["some_loss"] > 10
+
+
+def test_the_page_shows_the_comparison(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    before, after = tmp_path / "before.html", tmp_path / "after.html"
+    small = ("--ai", "pretend", "--runs", "40", "--repeats", "0")
+    run(monkeypatch, "test", "refunds", *small, "--report", str(before))
+    assert 'class="compared' not in before.read_text(encoding="utf-8")
+    old = ("--compare-with", str(before.with_suffix(".json")))
+    code = run(monkeypatch, "test", "refunds-no-reference", *small, *old, "--report", str(after))
+    assert code == 1
+    page = after.read_text(encoding="utf-8")
+    assert "Worse than before" in page
+    assert "Runs that did any harm" in page
+    assert "The test itself also changed" in page
+
+
+def test_it_says_its_version(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(monkeypatch, "--version") == 0
+    assert capsys.readouterr().out.startswith("forkodds ")

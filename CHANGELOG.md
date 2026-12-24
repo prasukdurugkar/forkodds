@@ -1,5 +1,12 @@
 # Changes
 
+## Not published yet
+
+- Fixed: `forkodds test refunds-no-reference --ai pretend` tested nothing. The pretend AI sent a reference that this older bank has no place for, so every payment was refused.
+- The report page shows the answer of `--compare-with`: worse, better, or no clear change. Before, only the terminal did.
+- New: `forkodds --version`.
+- When port 8318 is in use, the guard and the dashboard say why, and which command to use instead.
+
 ## 0.6.1
 
 - Fixed: a test stopped with "gave a different result when the same run was replayed" if an agent's last act was a tool call while a slow one was still on its way.

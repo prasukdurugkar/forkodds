@@ -33,7 +33,7 @@ from forkodds.project import (
     read_project,
     under_stress,
 )
-from forkodds.report import headline, summary, verdict, what_went_wrong, write
+from forkodds.report import ALSO_CHANGED, headline, summary, verdict, what_went_wrong, write
 from forkodds.settings import read_odds, read_toml
 from forkodds.study import Progress, Report, study
 from forkodds.versions import Comparison, compare
@@ -86,8 +86,21 @@ class _Parser(argparse.ArgumentParser):
         self.exit(MISTAKE, f"{message}\n")
 
 
+class _Version(argparse.Action):
+    def __call__(self, parser: argparse.ArgumentParser, *_: object) -> NoReturn:
+        from importlib.metadata import PackageNotFoundError, version
+
+        try:
+            found = version("forkodds")
+        except PackageNotFoundError:  # The code was copied, not installed.
+            found = "unknown version"
+        print(f"forkodds {found}")
+        parser.exit()
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="forkodds", description=__doc__)
+    parser.add_argument("--version", action=_Version, nargs=0, help="show which version this is")
     commands = parser.add_subparsers(required=True, metavar="command")
 
     init = commands.add_parser("init", help="set up ForkOdds for your own agent")
@@ -525,7 +538,7 @@ def _test(arguments: argparse.Namespace) -> int:
     print(file=sys.stderr)
     comparison = compare(before, report.as_dict()) if before else None
 
-    page = _save_report(report, arguments.report)
+    page = _save_report(report, arguments.report, comparison)
     link = ""
     if arguments.send:
         from forkodds.team.client import send
@@ -558,13 +571,13 @@ def _saved_failures(world: str | None, title: str) -> tuple[list[SavedFailure], 
     return ours, [failure for failure in found if failure.world != title]
 
 
-def _save_report(report: Report, wanted: Path | None) -> Path:
+def _save_report(report: Report, wanted: Path | None, comparison: Comparison | None) -> Path:
     stem = re.sub(r"\W+", "-", f"{report.world}-{report.model}").strip("-").lower()
     default = Path("forkodds-reports") / f"{stem}-{time.strftime('%Y%m%d-%H%M%S')}.html"
     page = wanted or default
     if page.suffix.lower() not in (".html", ".htm"):
         page = page.with_suffix(".html") if page.suffix == ".json" else Path(f"{page}.html")
-    write(report, page)
+    write(report, page, comparison)
     report.save(page.with_suffix(".json"))
     return page
 
@@ -581,7 +594,7 @@ def _print_result(report: Report, comparison: Comparison | None) -> None:
     if comparison:
         print(f"{comparison.headline}. {' '.join(comparison.reasons)}")
         if not comparison.same_setup:
-            print("Note: The test itself also changed, so part of the difference may be from that.")
+            print(f"Note: {ALSO_CHANGED}")
     if report.advice:
         print(f"\nHow to fix this: {report.advice.title}.\n{report.advice.why}")
         print("The report shows the steps and the code.")

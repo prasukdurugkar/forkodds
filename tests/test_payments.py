@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+import real_razorpay
 
 from forkodds.agent import AgentProcess
 from forkodds.gateway import End, Gateway, ToolAnswer
@@ -348,3 +349,16 @@ def test_the_examples_can_be_read(name: str) -> None:
     file = EXAMPLES / name / "forkodds.toml"
     assert tomllib.loads(file.read_text(encoding="utf-8"))["job"]["world"] in PAYMENTS
     assert isinstance(read_project(file).make_world(), PaymentCompany)
+
+
+def test_the_check_of_a_real_razorpay_account_runs_and_refuses_real_keys(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real_razorpay.main(["--pretend"])
+    said = capsys.readouterr().out
+    assert "two refunds, paid twice" in said
+    assert "the same refund, paid once" in said
+    monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_live_x")
+    monkeypatch.setenv("RAZORPAY_KEY_SECRET", "y")
+    with pytest.raises(SystemExit, match="test key"):
+        real_razorpay.main([])

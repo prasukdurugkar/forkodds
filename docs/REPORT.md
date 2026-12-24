@@ -250,7 +250,7 @@ A build system doesn't read the page. It gets a number from `forkodds test`:
 | 2 | Not proven |
 | 3 | The test couldn't run, or the agent did no work in it |
 
-`--compare-with` prints its answer in the terminal, but the page doesn't show it. So the page can say "Passed" while the code is 1, because the agent got worse. [Stopping risky changes](CI.md) shows how to use the codes.
+With `--compare-with`, the page and the terminal also say whether the agent got worse. So the page can say "Passed" for your limit while the code is 1, because the agent got worse. [Stopping risky changes](CI.md) shows how to use the codes.
 
 ## Common misreadings
 
