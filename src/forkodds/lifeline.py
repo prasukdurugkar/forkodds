@@ -5,6 +5,8 @@ The starter holds one end of a pipe. When it ends, the system closes that end, a
 
 import _thread
 import os
+import signal
+import sys
 import threading
 import time
 from collections.abc import MutableMapping
@@ -26,8 +28,15 @@ def hold_on(environment: MutableMapping[str, str] = os.environ) -> None:
     def watch() -> None:
         while os.read(pipe, 1):
             pass
-        _thread.interrupt_main()  # The same as Ctrl+C.
+        _press_ctrl_c()
         time.sleep(PATIENCE)
         os._exit(130)
 
     threading.Thread(target=watch, daemon=True).start()
+
+
+def _press_ctrl_c() -> None:
+    if sys.platform == "win32":
+        _thread.interrupt_main()
+    else:  # Only a real signal wakes a program that is waiting for something.
+        signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)

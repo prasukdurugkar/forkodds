@@ -74,7 +74,7 @@ def scan(place: Path) -> Scan:
         root = here  # So that a click on a name in the terminal opens the file.
     files, unread = [], []
     for path in _code_in(place):
-        name = path.relative_to(root).as_posix()
+        name = path.relative_to(root).as_posix().encode(errors="replace").decode()
         if path.suffix.lower() in OTHERS:
             unread.append(name)
             continue

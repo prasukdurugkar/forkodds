@@ -894,3 +894,16 @@ def create_booking(slot):
     again = code.replace("{then}", "Try again.")
     assert "says-failed" not in [rule for _, rule, _ in found(tmp_path, stop)]
     assert "says-failed" in [rule for _, rule, _ in found(tmp_path, again)]
+
+
+def test_a_file_with_a_broken_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    try:
+        look(tmp_path, tool(REFUND.format(key="")), "caf\udce9.py")
+    except (OSError, ValueError):
+        pytest.skip("This computer allows no such names.")
+    out = tmp_path / "out"
+    files = ("--sarif", str(out / "a.sarif"), "--markdown", str(out / "a.md"))
+    assert run(monkeypatch, str(tmp_path), *files) == 1
+    assert "caf?.py" in capsys.readouterr().out

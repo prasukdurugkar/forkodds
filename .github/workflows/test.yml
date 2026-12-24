@@ -25,7 +25,12 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: mypy
-      - run: pytest
+      - run: pytest --tb=short | tee pytest.log
+        shell: bash
+      - name: Show what failed, also to people without an account
+        if: failure()
+        shell: bash
+        run: grep -aE "^(FAILED|ERROR|E  )" pytest.log | tail -9 | sed "s/^/::error::/" || true
 
   plain-install:
     # The tests install every extra, so they can't notice when the plain package misses one.

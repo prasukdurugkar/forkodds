@@ -54,7 +54,8 @@ MISTAKE = 3
 def main() -> None:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")  # Windows may default to one without "₹".
+            # Windows may default to one without "₹". Names of files can have broken characters.
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     arguments = _parser().parse_args()
     hold_on()
     try:

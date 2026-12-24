@@ -13,7 +13,7 @@
 - The guard answers a repeat with the refund that went out, also when a later one for the same payment waits for a person. It passes on `Retry-After` and the company's request id, keeps the agent's `Stripe-Version`, and gives up on an answer that only drips in.
 - What an agent writes can't become a link or a call to everybody in the guard's chat messages.
 - Two dashboards on one computer no longer sign each other out. **You have to sign in once more after this update.**
-- `forkodds mcp` keeps running after messages that make no sense, and a running test ends with it, also when the assistant is ended the hard way.
+- `forkodds mcp` keeps running after messages and names of folders that make no sense, and a running test ends with it, also when the assistant is ended the hard way.
 - An agent program that uses its tools for ever without asking its AI is stopped after 300 calls. Before, the test never ended.
 - Odd input from an AI, such as an empty id or an amount of `NaN`, is refused as the real company would. Before, some of it ended the test. The pretend payouts refuse less than 100 paise, and the pretend Razorpay refunds everything when a web request leaves out the amount.
 - A `limit` that no run can reach is refused, because every agent would pass. So is `--failure-runs 0`.
