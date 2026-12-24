@@ -23,6 +23,18 @@ forkodds test refunds --ai pretend
 
 The test takes about 10 seconds and writes a report you can open in a browser. The pretend AI follows fixed rules, so its true odds are known: 1 in 6,428. Expect a number near that, with a range.
 
+## Scan your code first
+
+One command, no key, no settings. It reads your Python, JavaScript or TypeScript, and points at the lines that let an AI pay, order or book twice:
+
+```
+forkodds scan
+```
+
+It knows what your libraries do by themselves. LangChain's retry middleware, for example, runs a failed refund again and never tells the AI. Each finding comes with the fix. It starts nothing, sends nothing, and fits into a pull request with [one line for GitHub](https://github.com/prasukdurugkar/forkodds/blob/main/docs/SCAN.md#on-every-pull-request). [What it finds, and what it can't](https://github.com/prasukdurugkar/forkodds/blob/main/docs/SCAN.md)
+
+The scan says where it can happen. The test says how often it does.
+
 ## Does your agent send refunds?
 
 ForkOdds comes with a pretend Stripe and a pretend Razorpay, so there is nothing to describe. In your agent's folder, run this and open the address it prints:

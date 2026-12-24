@@ -310,14 +310,21 @@ def test_a_long_test_goes_on_while_the_assistant_waits_elsewhere(tmp_path: Path)
 
 def test_the_tools_are_described_for_assistants() -> None:
     names = {tool["name"] for tool in TOOLS}
-    for name in ("check_project", "set_up_test", "run_test", "test_result", "show_report"):
+    for name in (
+        "check_project",
+        "scan_code",
+        "set_up_test",
+        "run_test",
+        "test_result",
+        "show_report",
+    ):
         assert name in names
         assert name in INSTRUCTIONS
     for tool in TOOLS:
         assert tool["inputSchema"]["type"] == "object"
         assert not tool["annotations"]["destructiveHint"]
     reading = {tool["name"] for tool in TOOLS if tool["annotations"]["readOnlyHint"]}
-    assert reading == {"check_project", "test_result", "show_report"}
+    assert reading == {"check_project", "scan_code", "test_result", "show_report"}
 
 
 def test_a_long_answer_is_cut(assistant: Assistant, monkeypatch: pytest.MonkeyPatch) -> None:

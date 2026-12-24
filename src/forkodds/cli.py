@@ -117,6 +117,17 @@ def _parser() -> argparse.ArgumentParser:
     init.add_argument("--file", type=Path, default=Path(SETTINGS), help=f"where ({SETTINGS})")
     init.set_defaults(run=_init)
 
+    scan = commands.add_parser("scan", help="find code that lets an AI do something twice")
+    scan.add_argument(
+        "place", nargs="?", type=Path, default=Path(), help="a folder or a file (this folder)"
+    )
+    scan.add_argument("--all", action="store_true", help="also show what is only worth a look")
+    scan.add_argument("--json", action="store_true", help="print the result for other programs")
+    scan.add_argument("--sarif", type=Path, metavar="FILE", help="for GitHub's code scanning")
+    scan.add_argument("--markdown", type=Path, metavar="FILE", help="a summary to add to a file")
+    scan.add_argument("--report-only", action="store_true", help="never fail a build")
+    scan.set_defaults(run=_scan)
+
     learn = commands.add_parser("learn", help="learn from your logs how often tools fail")
     learn.add_argument("logs", type=Path, help="OpenTelemetry traces, or one JSON object a line")
     learn.add_argument("--tool-field", default="tool", help="the tool's name in plain logs (tool)")
@@ -275,6 +286,26 @@ def _mcp(arguments: argparse.Namespace) -> int:
         return 0
     serve(arguments.folder, arguments.max_dollars)
     return 0
+
+
+def _scan(arguments: argparse.Namespace) -> int:
+    from forkodds.scan import scan, show
+
+    result = scan(arguments.place)
+    if not result.read and not result.unread:
+        raise UsageError(f"I found no Python or JavaScript code in {arguments.place.resolve()}.")
+    if arguments.sarif:
+        arguments.sarif.parent.mkdir(parents=True, exist_ok=True)
+        arguments.sarif.write_text(show.as_sarif(result), encoding="utf-8")
+    if arguments.markdown:
+        arguments.markdown.parent.mkdir(parents=True, exist_ok=True)
+        with arguments.markdown.open("a", encoding="utf-8") as file:
+            file.write(show.as_markdown(result))
+    if arguments.json:
+        print(json.dumps(show.as_data(result), indent=2, ensure_ascii=False))
+    else:
+        print(show.as_text(result, arguments.all))
+    return 1 if result.to_fix and not arguments.report_only else 0
 
 
 # Setting up.

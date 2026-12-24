@@ -28,6 +28,8 @@ from forkodds.models import CLAUDE_KEY, PRETEND, SERVER_KEY
 from forkodds.myagent import READY_AGENTS, Found, look, make_example, save_settings
 from forkodds.project import DEFAULT_DOLLARS, SETTINGS, Project, read_project
 from forkodds.report import headline, summary, verdict, what_went_wrong
+from forkodds.scan import scan
+from forkodds.scan.show import as_text
 from forkodds.study import Report
 from forkodds.versions import compare
 from forkodds.wizard import write_payment_settings, write_settings
@@ -58,7 +60,9 @@ often it does something twice or wrong, why, and how to fix it. No real money mo
 
 How to use it: check_project, then set_up_test if there is no {SETTINGS}, then run_test with \
 size "quick", then test_result until it is done. If it went wrong, show_report has the steps and \
-the fix. Change the agent's code, save_failures, and run the test again.
+the fix. Change the agent's code, save_failures, and run the test again. scan_code is quicker and \
+free: it reads the code, and shows the lines that can do something twice. The test then shows how \
+often it really happens.
 
 A test with a real AI costs money, so tell the person the limit before you start one. Never make \
 a test pass by changing the settings instead of the agent. Say what the numbers say: no disaster \
@@ -107,6 +111,7 @@ class Assistant:
         self._logs = Path(tempfile.mkdtemp(prefix="forkodds-"))
         self._does: dict[str, Callable[..., str]] = {
             "check_project": self.check_project,
+            "scan_code": self.scan_code,
             "set_up_test": self.set_up_test,
             "run_test": self.run_test,
             "test_result": self.test_result,
@@ -141,6 +146,12 @@ class Assistant:
         shutil.rmtree(self._logs, ignore_errors=True)
 
     # What the assistant can do.
+
+    def scan_code(self, folder: str = ".") -> str:
+        result = scan(self._place(folder))
+        if not result.read:
+            return f"I found no Python or JavaScript code in {folder}."
+        return as_text(result, everything=True)
 
     def check_project(self, folder: str = ".") -> str:
         place = self._place(folder)
@@ -550,6 +561,15 @@ TOOLS = (
         "Check the project",
         "Finds the AI agents in a folder, and says what is missing before they can be tested. It "
         "also warns about code that sends a payment again by itself. Changes nothing. Start here.",
+        "reads",
+        folder=FOLDER,
+    ),
+    _tool(
+        "scan_code",
+        "Scan the code",
+        "Reads Python and JavaScript, and finds the lines that let an AI agent do something twice, "
+        "such as a refund: a retry without a fixed key, a key that is new for each try, or work "
+        "before a pause. Each comes with a fix. Free and quick, and it starts nothing.",
         "reads",
         folder=FOLDER,
     ),

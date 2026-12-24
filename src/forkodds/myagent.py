@@ -17,6 +17,7 @@ from pathlib import Path
 from forkodds.live import CLAUDE_KEY, SERVER_KEY, find_python
 from forkodds.models.claude import PRICES
 from forkodds.project import SETTINGS, read_project
+from forkodds.scan import scan
 from forkodds.wizard import write_payment_settings
 from forkodds.words import GUIDES
 from forkodds.world import WorldError
@@ -92,8 +93,6 @@ NO_KEY = Problem(
 
 
 NO_OPENAI_KEY = replace(NO_KEY, code=NO_KEY.code.replace(CLAUDE_KEY, SERVER_KEY))
-RESENDS = re.compile(r"ToolRetryMiddleware\((?![^)]*\btools\s*=)")
-"""LangChain runs every tool again after an error, unless it is told which ones."""
 
 
 @dataclass(frozen=True)
@@ -143,7 +142,7 @@ def look(folder: Path, start: str = "", company: str = "", has_key: bool = True)
         known = (name for name, kind in PAYMENTS.items() if isinstance(world, kind))
         found = replace(found, start=project.agent.target, company=next(known, ""))
     code = "\n".join(_read(path) for path in _sources(folder))
-    problems = [*_dangers(code, folder), *_resends(code)]
+    problems = [*_dangers(code, folder), *_repeats(folder)]
     if not has_key and USES_AI.search(code):
         claude = re.search(r"anthropic|claude", code, re.IGNORECASE)
         problems.append(NO_KEY if claude else NO_OPENAI_KEY)
@@ -266,17 +265,12 @@ def _dangers(code: str, folder: Path) -> Iterator[Problem]:
         )
 
 
-def _resends(code: str) -> Iterator[Problem]:
-    if RESENDS.search(code):
-        yield Problem(
-            "LangChain sends a failed refund again by itself",
-            "ToolRetryMiddleware runs every tool up to three times when there is an error. If a "
-            "refund got no answer but went through, the customer is paid again, and your AI never "
-            "hears about it. Name only the tools that look something up. The test will show how "
-            "often this happens.",
-            'ToolRetryMiddleware(tools=["show_refunds"])',
-            blocks=False,
-        )
+def _repeats(folder: Path) -> Iterator[Problem]:
+    """What happens twice without the AI knowing. The test shows how often."""
+    for finding in scan(folder).findings:
+        if finding.rule in ("sent-again", "before-a-pause"):
+            text = f"{finding.text} It is in {finding.file}, line {finding.line}. {finding.fix}"
+            yield Problem(finding.title, text, finding.code, blocks=False)
 
 
 def _dotenv(folder: Path) -> str:

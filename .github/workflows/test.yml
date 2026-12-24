@@ -37,6 +37,15 @@ jobs:
           python-version: "3.13"
       - run: pip install .
       - run: forkodds test refunds --ai pretend
+      - name: Scan our examples, which have mistakes on purpose
+        run: |
+          if forkodds scan examples; then echo "The scan found nothing to fix"; exit 1; fi
+      - name: The scan as others use it
+        uses: ./scan
+        with:
+          place: examples
+          report-only: true
+          sarif: ${{ runner.temp }}/forkodds.sarif
       - run: python -c "import forkodds.live, forkodds.models.claude, forkodds.team.server"
       - name: Check that the example agents are in the package
         run: |

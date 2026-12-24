@@ -1,0 +1,39 @@
+name: ForkOdds scan
+description: Find code that lets an AI agent pay, order or book twice. Reads only, needs no key.
+inputs:
+  place:
+    description: The folder or file to read.
+    default: "."
+  report-only:
+    description: Show what was found, but never fail.
+    default: "false"
+  sarif:
+    description: Where to write the result for GitHub's code scanning. Leave empty for no file.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.13"
+        update-environment: false
+      id: python
+    - name: Install ForkOdds
+      shell: bash
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+        SOURCE: ${{ github.action_path }}/..
+      run: |
+        "$PYTHON" -m venv "$RUNNER_TEMP/forkodds-scan"
+        "$RUNNER_TEMP/forkodds-scan/bin/pip" install --quiet "$SOURCE"
+    - name: Scan the code
+      shell: bash
+      env:
+        PLACE: ${{ inputs.place }}
+        REPORT_ONLY: ${{ inputs.report-only }}
+        SARIF: ${{ inputs.sarif }}
+      run: |
+        options=(--markdown "$GITHUB_STEP_SUMMARY")
+        if [ -n "$SARIF" ]; then options+=(--sarif "$SARIF"); fi
+        if [ "$REPORT_ONLY" = "true" ]; then options+=(--report-only); fi
+        "$RUNNER_TEMP/forkodds-scan/bin/forkodds" scan "${options[@]}" -- "$PLACE"

@@ -37,6 +37,7 @@ export const GROUPS: { name: string; guides: Guide[] }[] = [
   {
     name: "Fix and protect",
     guides: [
+      { slug: "scan", file: "docs/SCAN.md", name: "Scan your code", about: "Finds the lines that let an AI pay twice, in seconds, without a key." },
       { slug: "fixes", file: "docs/FIXES.md", name: "Make an agent safe", about: "The usual mistakes, and code that prevents each one." },
       { slug: "guard", file: "docs/GUARD.md", name: "The guard", about: "Stands in front of the real payment company, and stops a second refund." },
       { slug: "ci", file: "docs/CI.md", name: "Stop risky changes", about: "Run the test on every pull request." },

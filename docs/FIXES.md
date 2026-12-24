@@ -303,7 +303,7 @@ Look for the same thing in your HTTP client, your job queue and your workflow to
 
 A payment library that repeats a call **with the same key** is no danger. Stripe's library does that. Razorpay's Python library doesn't repeat unless you turn it on, and it adds no key. If you turn it on, add your own key first.
 
-**Check that it is gone.** Test your whole agent with its framework, not only your prompt: [three ways to connect it](AGENTS.md). The page of `forkodds serve` also warns when it finds this middleware without names.
+**Check that it is gone.** Test your whole agent with its framework, not only your prompt: [three ways to connect it](AGENTS.md). [`forkodds scan`](SCAN.md) finds this middleware, and the same mistake in LangGraph, CrewAI, retry helpers and your own loops.
 
 ## A refund that isn't owed
 

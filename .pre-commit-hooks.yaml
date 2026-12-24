@@ -1,0 +1,9 @@
+- id: forkodds-scan
+  name: forkodds scan
+  description: Find code that lets an AI agent pay, order or book twice.
+  entry: forkodds scan
+  language: python
+  language_version: python3
+  types_or: [python, javascript, jsx, ts, tsx]
+  # It follows calls from one file into another, so it reads the whole project.
+  pass_filenames: false

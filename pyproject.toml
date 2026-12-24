@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Software Development :: Testing",
     "Typing :: Typed",
 ]
-dependencies = ["anthropic>=2.25", "graphql-core>=3.2.6", "httpx>=0.28", "numpy>=2.0", "scipy>=1.14", "starlette>=0.45", "uvicorn>=0.34"]
+dependencies = ["anthropic>=2.25", "graphql-core>=3.2.6", "httpx>=0.28", "numpy>=2.0", "scipy>=1.14", "starlette>=0.45", "tree-sitter>=0.23", "tree-sitter-typescript>=0.23", "uvicorn>=0.34"]
 
 [project.urls]
 Homepage = "https://prasukdurugkar.github.io/forkodds/"

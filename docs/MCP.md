@@ -64,6 +64,7 @@ Gemini CLI, in `.gemini/settings.json`:
 | Tool | What it does |
 |---|---|
 | `check_project` | Finds your agent, and says what is missing. Changes nothing. |
+| `scan_code` | Reads your code, and shows the lines that can do something twice. Free. [More](SCAN.md) |
 | `set_up_test` | Writes `forkodds.toml`, or copies a small example agent. Never overwrites one. |
 | `run_test` | Runs a test. `quick` is 20 runs under stress, `full` measures the odds. |
 | `test_result` | Waits for a test that takes longer. |

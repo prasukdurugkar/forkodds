@@ -2,6 +2,7 @@
 
 ## Not published yet
 
+- New: `forkodds scan` reads your code and points at the lines that let an AI pay, order or book twice, each with a fix. It takes seconds, needs no key, and reads Python, JavaScript and TypeScript. It knows what LangChain, LangGraph, CrewAI, the OpenAI Agents SDK and common retry helpers do by themselves. There is a GitHub Action, a pre-commit hook, and a tool for AI assistants. On 79 public projects it had never seen, 20 of its 32 findings were right. [What it finds, and how good it is](docs/SCAN.md)
 - The pretend Razorpay now does what a real Razorpay test account did. It no longer refuses a second refund without a key while the first is on its way. So the odds for Razorpay refunds go up: with the pretend AI, from about 1 in 130 runs to about 1 in 67. A comparison with an older report says that the test changed.
 - New: `tests/real_razorpay.py` asks a real Razorpay test account and the pretend one the same questions. [What it found](docs/PAYMENTS.md#what-a-real-razorpay-test-account-did)
 - Fixed: `forkodds test refunds-no-reference --ai pretend` tested nothing. The pretend AI sent a reference that this older bank has no place for, so every payment was refused.

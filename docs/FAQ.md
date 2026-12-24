@@ -20,6 +20,10 @@ Maybe not for this one mistake. Check that the key is the same when your agent t
 
 A key also doesn't help when the refund itself is wrong, such as one that isn't owed. [What the support desk finds](SUPPORT.md#what-it-finds)
 
+## Is there something quicker than a test?
+
+Yes: `forkodds scan` reads your code in seconds and needs no key. It finds places where something **can** happen twice. It doesn't say how often, and it can't see what an AI decides wrongly. [More](SCAN.md)
+
 ## Isn't this the same as unit tests or evals?
 
 No, and you need those too.

@@ -1,9 +1,10 @@
 # Every command
 
-Most people need three: `init` once, `test` after each change, and `save` when a test finds a disaster. If you like a page better than a terminal, you only need `serve`.
+Start with `scan`: it reads your code in seconds. After that, most people need three: `init` once, `test` after each change, and `save` when a test finds a disaster. If you like a page better than a terminal, you only need `serve`.
 
 | Command | What it is for |
 |---|---|
+| [`forkodds scan`](#forkodds-scan) | Find code that lets an AI do something twice |
 | [`forkodds init`](#forkodds-init) | Set up a test for your agent |
 | [`forkodds test`](#forkodds-test) | Test an agent and write a report |
 | [`forkodds serve`](#forkodds-serve) | Do the same on a page in your browser |
@@ -19,6 +20,25 @@ Most people need three: `init` once, `test` after each change, and `save` when a
 `forkodds --help` lists the commands, and `forkodds test --help` the options of one. `forkodds --version` says which version you have. `python -m forkodds` does the same as `forkodds`.
 
 Something went wrong? Look the message up in [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+## forkodds scan
+
+Reads your code and points at the lines that let an AI pay, order or book twice. Starts nothing, and needs no key. [What it finds](SCAN.md)
+
+```text
+forkodds scan [PLACE] [--all] [--json] [--sarif FILE] [--markdown FILE] [--report-only]
+```
+
+| Option | Meaning |
+|---|---|
+| `place` | A folder or a file. Without it, the folder you are in. |
+| `--all` | Also show what is only worth a look, and every tool that changes something |
+| `--json` | Print the result for other programs |
+| `--sarif` | Write it for GitHub's code scanning and for editors |
+| `--markdown` | Add a summary to the end of a file, such as `$GITHUB_STEP_SUMMARY` |
+| `--report-only` | Always end with 0, so that a build goes on |
+
+It ends with 1 if there is something to fix, with 0 if not, and with 3 if it found no code.
 
 ## forkodds init
 
