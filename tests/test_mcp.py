@@ -445,6 +445,17 @@ def test_a_folder_with_half_an_emoji(assistant: Assistant) -> None:
     refused(assistant, "check_project", folder="\ud83d")
 
 
+def test_names_that_the_system_does_not_take(
+    assistant: Assistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(path: Path) -> Path:
+        raise UnicodeEncodeError("utf-8", str(path), 0, 1, "surrogates not allowed")
+
+    monkeypatch.setattr(Path, "resolve", refuse)  # As Linux does.
+    assert "no folder" in refused(assistant, "check_project", folder="\ud83d")
+    assert "report" in refused(assistant, "show_report", report="\ud83d")
+
+
 def test_a_running_test_ends_with_its_assistant(tmp_path: Path) -> None:
     """Also when the assistant is ended the hard way, without a chance to clean up."""
     small_job(tmp_path)

@@ -444,7 +444,7 @@ class Assistant:
         try:
             place = (self.root / given).resolve()
         except ValueError:  # Not every system takes every character.
-            raise Refused(f"There is no folder or file {given!a}.") from None
+            raise Refused(f"There is no folder or report {given!a}.") from None
         if place != self.root and self.root not in place.parents:
             raise Refused(
                 f"{given} is outside of {self.root}, and this server only works in there. The "
