@@ -141,14 +141,14 @@ jobs:
       - uses: prasukdurugkar/forkodds/scan@main
 ```
 
-With `report-only: true` it shows everything and never fails. That is a good way to start. For steady results, replace `main` with the commit you tested. For marks beside the lines, set `sarif: forkodds.sarif` and give that file to GitHub's code scanning.
+With `report-only: true` it shows everything and never fails. That is a good way to start. For steady results, replace `main` with a version, such as `v0.7.0`. For marks beside the lines, set `sarif: forkodds.sarif` and give that file to GitHub's code scanning.
 
 With [pre-commit](https://pre-commit.com), before each commit:
 
 ```yaml
 repos:
   - repo: https://github.com/prasukdurugkar/forkodds
-    rev: main  # better: a version
+    rev: v0.7.0
     hooks:
       - id: forkodds-scan
 ```
