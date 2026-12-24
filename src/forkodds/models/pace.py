@@ -10,6 +10,8 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Protocol, TypeVar
 
+from forkodds.words import GUIDES
+
 T = TypeVar("T")
 TOO_MANY = (429, 529)
 LONGEST_PAUSE = 60.0
@@ -82,12 +84,12 @@ class Pace:
 
     def _slow_down(self, began: float, wait: float) -> None:
         with self._change:
-            self._refused += 1
-            pause = min(max(wait, 2.0 ** min(self._refused - 1, 6)), LONGEST_PAUSE)
-            self._quiet_until = max(self._quiet_until, time.monotonic() + pause)
             if began > self._slowed:  # Those sent before that say nothing new.
+                self._refused += 1
                 self._most = max(1.0, self._running / 2)
                 self._slowed = time.monotonic()
+            pause = min(max(wait, 2.0 ** min(max(self._refused - 1, 0), 6)), LONGEST_PAUSE)
+            self._quiet_until = max(self._quiet_until, time.monotonic() + pause)
 
     def _speed_up(self) -> None:
         with self._change:
@@ -116,6 +118,21 @@ def check(response: Response, why: Exception) -> None:
         raise TryAgain(why, too_many=True, wait=asked_to_wait(response))
     if status >= 500:
         raise TryAgain(why)
+
+
+SERVER_KEY = "FORKODDS_SERVER_KEY"
+
+
+def no_access(status: int, name: str, headers: Mapping[str, str]) -> str:
+    """What to say when the AI wants a key, or doesn't like the one it got."""
+    if status != 401:
+        return ""
+    if any(headers.get(header) for header in ("x-api-key", "authorization")):
+        return f"the AI didn't accept the key (401). Check the one in {name}."
+    return (
+        f"the AI needs a key (401). Put yours in the environment variable {name}. How to do that: "
+        f"{GUIDES}/QUICKSTART.md#6-add-your-claude-key"
+    )
 
 
 def asked_to_wait(response: Response) -> float:

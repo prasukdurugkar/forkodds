@@ -7,6 +7,7 @@ __pycache__/
 .hypothesis/
 dist/
 node_modules/
+*.tsbuildinfo
 /runs/
 /models/
 .env

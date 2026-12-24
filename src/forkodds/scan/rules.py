@@ -15,9 +15,11 @@ from forkodds.scan.actions import (
     SOMETHING,
     Action,
     Key,
+    Scope,
     keeps_a_list,
     read_action,
     read_key,
+    uses_it_up,
     words,
 )
 from forkodds.scan.code import Again, Call, Excuse, File, Function, leaves_doubt
@@ -66,9 +68,15 @@ class Deed:
     call: Call
     function: Function
     file: File
+    project: "Project"
 
-    def key(self, since: int = 0) -> Key:
-        return read_key(self.call, self.function, since)
+    def key(self, again: Again | None = None) -> Key:
+        place = (id(self.call), id(self.function), id(again))
+        if place not in self.project.keys:
+            scope = Scope(self.function, self.file, lambda name: self.project.find(name, self.file))
+            company = self.action.company
+            self.project.keys[place] = read_key(self.call, scope, company, again)
+        return self.project.keys[place]
 
 
 COMMON = {
@@ -88,7 +96,8 @@ class Project:
             for function in file.functions:
                 if function.can_be_called:
                     self.named[function.name].append(function)
-        self.deeds_of: dict[int, list[Deed]] = {}
+        self.deeds_of: dict[tuple[int, int], list[Deed]] = {}
+        self.keys: dict[tuple[int, int, int], Key] = {}
         self.tools = {m.name for file in files for m in file.marked if not m.again}
         for file in files:
             for marked in file.marked:
@@ -97,6 +106,11 @@ class Project:
                     meant.again += (marked.again,)
                 elif meant and not meant.tool:
                     meant.tool = meant.name
+
+            for name, run in file.runs.items():
+                meant = self.find(run, file) if name in self.tools else None
+                if meant and not meant.tool:
+                    meant.tool = name
 
     def find(self, name: str, file: File) -> Function | None:
         """The function that a name means, if there is no doubt."""
@@ -123,14 +137,14 @@ class Project:
 
     def deeds(self, function: Function, depth: int = 0) -> list[Deed]:
         """What the function changes, also through other functions that it calls."""
-        if id(function) in self.deeds_of:
-            return self.deeds_of[id(function)]
-        found = []
-        for call in function.calls:
-            found += self.all_in(call, function, depth)
-        if depth == 0:
-            self.deeds_of[id(function)] = found
-        return found
+        place = (id(function), depth)
+        if place not in self.deeds_of:
+            found = {}
+            for call in function.calls:
+                for deed in self.all_in(call, function, depth):
+                    found[id(deed.call)] = deed
+            self.deeds_of[place] = list(found.values())
+        return self.deeds_of[place]
 
     def deeds_in(self, call: Call, function: Function) -> list[Deed]:
         return [deed for deed in self.all_in(call, function) if deed.action != SOMETHING]
@@ -141,7 +155,7 @@ class Project:
         other = self.find(call.last, file) if depth < DEEPEST else None
         ours = other is not None and other is not function
         if action and not (action.guessed and action != SOMETHING and ours):
-            return [Deed(action, call, function, file)]
+            return [Deed(action, call, function, file, self)]
         if other is None or not ours:
             return []  # Its code is better than a guess by its name, if it is in the project.
         return self.deeds(other, depth + 1)
@@ -179,6 +193,8 @@ def _state(deeds: Sequence[Deed]) -> str:
     if unsafe:
         return "a new key each time" if all(d.key() == "random" for d in unsafe) else "no key"
     keys = {deed.key() for deed in deeds}
+    if "elsewhere" in keys:
+        return "can't tell, it is made elsewhere"
     if keys <= {"fixed", "given"}:
         return "key from the AI or caller" if keys == {"given"} else "fixed key"
     return "looks at its own list"
@@ -207,16 +223,17 @@ def _sent_again(project: Project, function: Function, file: File) -> Iterator[Fi
             for deed in project.deeds_in(call, function):
                 if again.kind == "loop" and not deed.action.serious:
                     continue  # Often the main loop of a chat, which sends a new message each time.
-                since = again.line if deed.function is function else 0
-                if deed.key(since) in ("none", "random"):
-                    yield _repeated(again, deed, file)
+                key = deed.key(again if deed.function is function else None)
+                if key in ("none", "random"):
+                    yield _repeated(again, deed, file, key)
     for again in function.again:
         for deed in project.certain(function):
-            if deed.key() in ("none", "random"):
+            key = deed.key()
+            if key in ("none", "random"):
                 at = file
                 if again.kind == "policy" and again.by == "LangGraph's retry policy":
                     at = _file_of(project, function, again) or file
-                yield _repeated(again, deed, at)
+                yield _repeated(again, deed, at, key)
 
 
 def _file_of(project: Project, function: Function, again: Again) -> File | None:
@@ -228,22 +245,24 @@ def _file_of(project: Project, function: Function, again: Again) -> File | None:
 
 def _is_known(deed: Deed) -> bool:
     """We know what the other side does with a second one. Anybody else may refuse it."""
-    return deed.action.known and deed.action.serious
+    return deed.action.known and deed.action.serious and not deed.action.guessed
 
 
-def _repeated(again: Again, deed: Deed, file: File) -> Finding:
+def _repeated(again: Again, deed: Deed, file: File, key: Key) -> Finding:
     action = deed.action
     text = (
         f"It repeats {_where(deed, file)} after an error. But an error can also mean that it went "
         f"through and only the answer got lost. Then {action.harm}, and your AI never hears of it."
     )
-    if deed.key() == "random":
+    if key == "random":
         text += " There is a key, but each try gets a new one, so it doesn't help."
     elif action.company == "stripe":
         text += " Stripe's library makes a new key for each call, so Stripe sees two of them."
     if action.serious and not action.known:
         text += " Unless the other side knows a repeated call, which the code can't show."
-    sure = _is_known(deed) and not keeps_a_list(deed.function)
+    if not again.sure:
+        text += " Look at its condition: only an error that says that nothing happened is safe."
+    sure = again.sure and _is_known(deed) and not keeps_a_list(deed.function)
     return Finding(
         "sent-again",
         "fix" if sure else "look",
@@ -342,7 +361,10 @@ def _tool_retry(project: Project, call: Call, file: File) -> Iterator[Finding]:
 
 
 def _axios_retry(project: Project, call: Call, file: File) -> Iterator[Finding]:
-    if "retryCondition" in call.named:
+    condition = call.named.get("retryCondition", "")
+    if condition and not re.search(
+        r"=>\s*true\b|NetworkOrIdempotent|isNetworkError|isRetryableError", condition
+    ):
         return
     client = call.first
     for part in project.files if client == "axios" else [file]:
@@ -359,7 +381,7 @@ def _axios_retry(project: Project, call: Call, file: File) -> Iterator[Finding]:
                         file.path,
                         call.line,
                         f"axios-retry can send {deed.action.what} twice",
-                        "Without a retryCondition, axios-retry also repeats a POST when the "
+                        "With this setting, axios-retry also repeats a POST when the "
                         f"connection breaks. That includes {_where(deed, file)}. If the first one "
                         f"arrived, {deed.action.harm}.",
                         "Let it repeat only requests that change nothing twice.",
@@ -374,10 +396,11 @@ def _axios_retry(project: Project, call: Call, file: File) -> Iterator[Finding]:
 def _before_a_pause(project: Project, function: Function, file: File) -> Iterator[Finding]:
     if not {"langgraph", "@langchain"} & file.uses:
         return
-    pauses = [call for call in function.calls if call.name == "interrupt"]
+    pauses = [call for call in function.calls if _pauses(project, call, file)]
     for call in function.calls:
         pause = next((pause for pause in pauses if call.leads_to(pause)), None)
-        if pause is None:
+        ours = project.find(call.last, file)
+        if pause is None or (ours and ours.saved):
             continue
         for deed in project.deeds_in(call, function):
             if deed.key() in ("none", "random"):
@@ -387,11 +410,21 @@ def _before_a_pause(project: Project, function: Function, file: File) -> Iterato
                     file.path,
                     call.line,
                     f"{_big(deed.action.what)} is made again after each pause",
-                    f"interrupt() in line {pause.line} waits for a person. When they answer, "
+                    f"{pause.last}() in line {pause.line} waits for a person. When they answer, "
                     f"LangGraph starts {function.name} again from its first line, so "
                     f"{_where(deed, file)} is made a second time. No error is needed for that.",
                     "Move it behind interrupt(), or into a node of its own.",
                 )
+
+
+PAUSES = {"interrupt", "types.interrupt", "langgraph.types.interrupt"}
+
+
+def _pauses(project: Project, call: Call, file: File) -> bool:
+    if call.name in PAUSES:
+        return True
+    helper = project.find(call.last, file)
+    return bool(helper and any(inner.name in PAUSES for inner in helper.calls))
 
 
 # The AI calls the tool again.
@@ -406,7 +439,9 @@ def _tools(
         if key == "random":
             yield Finding(
                 "new-key",
-                "fix" if action.serious and not keeps_a_list(deed.function) else "look",
+                "fix"
+                if action.serious and not action.guessed and not keeps_a_list(deed.function)
+                else "look",
                 deed.file.path,
                 deed.call.line,
                 f"{tool} makes a new key for each call",
@@ -425,7 +460,7 @@ def _tools(
             if action.what.endswith("refund"):
                 text += " Only a refund of the whole payment is safe, because nothing is left."
             if action.company == "database":
-                if keeps_a_list(deed.function):
+                if keeps_a_list(deed.function) or uses_it_up(function):
                     continue
                 text = (
                     f"{tool} writes {deed.action.what} into your database. When a call gets no "
@@ -436,7 +471,7 @@ def _tools(
                 text += " Unless the other side knows a repeated call, which the code can't show."
             yield Finding(
                 "no-key",
-                "fix" if action.known and not keeps_a_list(deed.function) else "look",
+                "fix" if _is_known(deed) and not keeps_a_list(deed.function) else "look",
                 deed.file.path,
                 deed.call.line,
                 f"{tool} has no key against a second call",
@@ -476,7 +511,8 @@ FAILED = re.compile(
 )
 DOUBT = re.compile(
     r"\bmay\b|might|unknown|unclear|not sure|check (?:whether|if|the)|verify|before (?:you|trying)|"
-    r"nobody knows|don't (?:send|retry|try)|do not (?:send|retry|try)",
+    r"nobody knows|don't (?:send|retry|try)|do not (?:send|retry|try)|"
+    r"apologi[sz]e (?:and|to)\b|(?:team|staff|colleague|someone|somebody)\b[^.]{0,20} will\b",
     re.IGNORECASE,
 )
 
@@ -530,12 +566,18 @@ def _with_key(deed: Deed) -> str:
     python = deed.file.language == "python"
     kind = re.sub(r"^an? (?:Stripe |Razorpay )?", "", deed.action.what).replace(" ", "-")
     if deed.action.company == "stripe":
-        if python:
+        if python and re.match(r"[A-Z]", deed.call.name.split(".")[-2]):
             return f'{deed.call.name}(..., idempotency_key=f"{kind}-{{claim_id}}")'
+        if python:  # The newer client has another way.
+            key = f'{{"idempotency_key": f"{kind}-{{claim_id}}"}}'
+            return f"{deed.call.name}({{...}}, options={key})"
         return f"{deed.call.name}({{ ... }}, {{ idempotencyKey: `{kind}-${{claimId}}` }});"
     if deed.action.company == "razorpay":
+        if python and deed.call.last == "create":
+            header = '{"X-Refund-Idempotency": f"refund-claim-{claim_id}"}'
+            return f'{deed.call.name}({{"payment_id": payment_id, ...}}, headers={header})'
         if python:
-            header = '{"X-Refund-Idempotency": f"refund-{claim_id}"}'
+            header = '{"X-Refund-Idempotency": f"refund-claim-{claim_id}"}'
             return f"{deed.call.name}(payment_id, {{...}}, headers={header})"
         return f"{deed.call.name}(paymentId, {{ amount, receipt: `refund-${{claimId}}` }});"
     if not POSTED.search(deed.call.name):

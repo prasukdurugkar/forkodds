@@ -38,7 +38,7 @@ forkodds scan [PLACE] [--all] [--json] [--sarif FILE] [--markdown FILE] [--repor
 | `--markdown` | Add a summary to the end of a file, such as `$GITHUB_STEP_SUMMARY` |
 | `--report-only` | Always end with 0, so that a build goes on |
 
-It ends with 1 if there is something to fix, with 0 if not, and with 3 if it found no code.
+It ends with 1 if there is something to fix, with 0 if not, and with 3 if it found no code, or none that it could read.
 
 ## forkodds init
 
@@ -100,7 +100,7 @@ These win over [`[test]` in the settings file](SETTINGS.md#test). The default is
 | Option | What it does | Default |
 |---|---|---|
 | `--runs` | Ordinary runs | 100 |
-| `--forks` | Forked runs in each stage | 100 |
+| `--forks` | Forked runs in each stage. At least 10 | 100 |
 | `--repeats` | How many separate estimates to make by forking. At least 5. With 0, ForkOdds only counts disasters in ordinary runs | 10 |
 | `--at-most` | The odds you accept, such as `1/1000` or `0.001`. The test then passes, fails or proves nothing. See [exit codes](#exit-codes) | Only measures |
 | `--failure-runs` | How often each [saved failure](CI.md#save-what-you-find) is played again | 10 |
@@ -323,12 +323,12 @@ forkodds validate [--repeats N] [--workers N] [--seed N]
 
 ```bash
 forkodds validate
-forkodds validate --repeats 40           # quicker, and less precise
+forkodds validate --repeats 40           # quicker, only to see that it works
 ```
 
 | Option | What it does | Default |
 |---|---|---|
-| `--repeats` | How often each problem is solved. At least 2. Some problems are solved fewer times | 400 |
+| `--repeats` | How often each problem is solved. At least 2. Some problems are solved fewer times. With under 100, the comparison with other methods can be far off | 400 |
 | `--workers` | How many processes work at the same time | Two fewer than your processor has threads |
 | `--seed` | A number that decides the pretend luck | 1 |
 

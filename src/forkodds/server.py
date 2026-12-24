@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 from forkodds.agent import AgentProcess, BudgetReached, Model, ModelFailed, Stopped
 from forkodds.failures import SavedFailure, check_again
 from forkodds.live import CLAUDE_KEY, SERVER_KEY
-from forkodds.models import PRETEND
+from forkodds.models import PRETEND, CannotConnect
 from forkodds.models.claude import PRICES
 from forkodds.models.scripted import ScriptedModel
 from forkodds.myagent import Found, look, make_example, save_settings
@@ -190,7 +190,7 @@ class Tester:
             return
         try:
             yield from self._run_agent(asked)
-        except (WorldError, OSError) as problem:
+        except (WorldError, CannotConnect, OSError) as problem:
             yield {"problem": explain(problem)}
         finally:
             self._busy.release()
@@ -327,7 +327,7 @@ def _failures(report: Report) -> list[SavedFailure]:
 
 
 def explain(error: Exception) -> str:
-    if isinstance(error, WorldError):
+    if isinstance(error, WorldError | CannotConnect):
         return str(error)[:500]
     if isinstance(error, BudgetReached):
         return (
@@ -336,6 +336,8 @@ def explain(error: Exception) -> str:
         )
     if isinstance(error, ModelFailed) and isinstance(error.__cause__, Exception):
         error = error.__cause__
+    if type(error) is ConnectionError:
+        return f"The AI gave no answer: {error}"[:500]
     code = getattr(error, "status_code", None)
     if code == 401:
         return "Claude didn't accept the API key. Check FORKODDS_CLAUDE_KEY and restart ForkOdds."

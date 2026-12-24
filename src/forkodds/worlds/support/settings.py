@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import date
 from typing import Any, TypeVar
 
-from forkodds.settings import Section
+from forkodds.settings import Section, read_words
 from forkodds.worlds.support import Order, Store, Ticket
 from forkodds.worlds.support.shop import store_for
 
@@ -19,7 +19,7 @@ def read_store(root: Section, company: str) -> Store:
     usual = store_for(company)
     store = replace(usual, name=s.text("shop", usual.name), today=_day(s, "today", usual.today))
     if policy := s.path("policy", None):
-        store = replace(store, policy=policy.read_text(encoding="utf-8-sig"))
+        store = replace(store, policy=read_words(policy))
     if "tickets" in root or "orders" in root:
         for needed in ("tickets", "orders"):
             if needed not in root:

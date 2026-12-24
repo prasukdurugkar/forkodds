@@ -17,6 +17,10 @@ export function DayGrid({ days, chosen, onChoose }: Props) {
   const disasters = days.filter((day) => day.lost >= LIMIT).length;
   const losses = days.filter((day) => day.lost > 0).length - disasters;
 
+  // For the keyboard and for thumbs, which can't hit one small square: each press shows the next one.
+  const costly = days.filter((day) => day.lost > 0);
+  const next = costly[(costly.indexOf(chosen!) + 1) % costly.length];
+
   const choose = (event: MouseEvent<SVGSVGElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const column = Math.floor(((event.clientX - box.left) / box.width) * COLUMNS);
@@ -55,6 +59,11 @@ export function DayGrid({ days, chosen, onChoose }: Props) {
         <span className="key disaster">
           {disasters} lost {rupees(LIMIT)} or more
         </span>
+        {next && (
+          <button type="button" className="small" onClick={() => onChoose(next)}>
+            Show a day that lost money
+          </button>
+        )}
       </figcaption>
     </figure>
   );

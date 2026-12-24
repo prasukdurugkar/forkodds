@@ -16,9 +16,10 @@ export function Guides({ groups }: { groups: Group[] }) {
   const drawer = useRef<HTMLDetailsElement>(null);
   const current = groups.flatMap((group) => group.guides).find(({ slug }) => path === `/docs/${slug}/`);
 
-  useEffect(() => {
+  const close = () => {
     if (drawer.current) drawer.current.open = false;
-  }, [path]);
+  };
+  useEffect(close, [path]);
 
   const list = groups.map(({ name, guides }) => (
     <section key={name}>
@@ -26,7 +27,11 @@ export function Guides({ groups }: { groups: Group[] }) {
       <ul>
         {guides.map((guide) => (
           <li key={guide.slug}>
-            <Link href={`/docs/${guide.slug}/`} aria-current={guide === current ? "page" : undefined}>
+            <Link
+              href={`/docs/${guide.slug}/`}
+              aria-current={guide === current ? "page" : undefined}
+              onClick={close}
+            >
               {guide.name}
             </Link>
           </li>

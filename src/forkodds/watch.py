@@ -224,11 +224,11 @@ def results_in(request: AiRequest) -> dict[str, str]:
     found: dict[str, str] = {}
     if request.api == "responses":
         items = request.body.get("input")
-        for item in items if isinstance(items, list) else ():
+        for item in _objects(items):
             if str(item.get("type")).endswith("_call_output"):
                 found[str(item.get("call_id"))] = _text(item.get("output"))
         return found
-    for message in request.body.get("messages") or ():
+    for message in _objects(request.body.get("messages")):
         if message.get("role") == "tool":
             found[str(message.get("tool_call_id") or "")] = _text(message.get("content"))
         elif isinstance(message.get("content"), list):
@@ -238,10 +238,15 @@ def results_in(request: AiRequest) -> dict[str, str]:
     return found
 
 
+def _objects(given: Any) -> list[Mapping[str, Any]]:
+    """An agent may send anything, and the AI is the one to refuse it."""
+    return [item for item in given if isinstance(item, Mapping)] if isinstance(given, list) else []
+
+
 def tools_in(request: AiRequest) -> set[str]:
     """The tools that the AI may call."""
-    given = [tool for tool in request.body.get("tools") or () if isinstance(tool, Mapping)]
-    names = {(t.get("function") or t.get("custom") or t).get("name") for t in given}
+    given = [t.get("function") or t.get("custom") or t for t in _objects(request.body.get("tools"))]
+    names = {tool.get("name") for tool in _objects(given)}
     return {str(name) for name in names if name}
 
 

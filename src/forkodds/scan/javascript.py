@@ -7,6 +7,8 @@ import tree_sitter_typescript
 from tree_sitter import Language, Node, Parser
 
 from forkodds.scan.code import (
+    ALLOWED,
+    KEYED,
     RETRIES,
     Again,
     Arm,
@@ -14,10 +16,12 @@ from forkodds.scan.code import (
     Excuse,
     File,
     Function,
+    Given,
     Marked,
+    Part,
     described,
     is_picky,
-    leaves_doubt,
+    repeats,
 )
 
 PLAIN = Language(tree_sitter_typescript.language_typescript())
@@ -31,6 +35,17 @@ FUNCTIONS = {
     "method_definition",
 }
 LOOPS = {"for_statement", "while_statement", "do_statement"}
+ANY_LOOP = {*LOOPS, "for_in_statement"}
+AROUND = {
+    "as_expression", "satisfies_expression", "parenthesized_expression", "non_null_expression",
+}  # fmt: skip
+"""What can be around a value without changing it."""
+TAKES = re.compile(
+    r"(?:^|\.)(?:shift|pop|next|take|poll|read|receive\w*|dequeue|[lrb]+pop|question|"
+    r"getNext\w*|fetchNext\w*|consume)$"
+)
+"""Functions that give something else each time."""
+LOGS = re.compile(r"^console\b|\blog(?:ger)?\b|sleep$|setTimeout$|delay$")
 LEAVING = {"return_statement", "throw_statement", "break_statement", "continue_statement"}
 BLOCKS = {"statement_block", "else_clause", "catch_clause"}
 RUNS = {"execute", "func", "handler", "run", "invoke", "callback"}
@@ -52,32 +67,77 @@ SCHEMAS = {"parameters", "inputSchema", "input_schema", "schema"}
 
 
 def read_javascript(path: str, text: str) -> File:
-    language = PLAIN if path.endswith((".ts", ".mts", ".cts")) else WITH_JSX
-    tree = Parser(language).parse(text.encode())
-    file = File(path, "javascript", text.splitlines())
+    language = PLAIN if path.lower().endswith((".ts", ".mts", ".cts")) else WITH_JSX
+    code = text.encode()
+    root = Parser(language).parse(code).root_node
+    comments = list(_find(root, {"comment"})) if b"//" in code or b"/*" in code else []
+    file = File(path, "javascript", _fine(code, comments), broken=root.has_error)
+    if comments:  # Read it again without them, so that they are in nobody's code.
+        root = Parser(language).parse(_blank(code, comments)).root_node
     reader = _Reader(file)
-    reader.read(tree.root_node)
+    reader.read(root)
     return file
 
 
+def _blank(code: bytes, comments: Sequence[Node]) -> bytes:
+    """Spaces instead of comments, so that everything stays in its line."""
+    pieces, end = [], 0
+    for comment in comments:
+        inside = code[comment.start_byte : comment.end_byte]
+        pieces += [code[end : comment.start_byte], re.sub(rb"[^\r\n]", b" ", inside)]
+        end = comment.end_byte
+    return b"".join([*pieces, code[end:]])
+
+
+def _fine(code: bytes, comments: Sequence[Node]) -> frozenset[int]:
+    """The lines of a statement with a comment that says so, at its end or right above it."""
+    found = set()
+    for comment in comments:
+        if ALLOWED.search(_source(comment)):
+            first, last = _line(comment), int(comment.end_point[0]) + 1
+            found |= {first, last}
+            before = code[: comment.start_byte].rsplit(b"\n", 1)[-1]
+            if not before.strip(b" \t{"):
+                found |= {last + 1, *_all_of(_next(comment), last + 1)}
+            else:
+                found |= _all_of(comment.prev_named_sibling, first)
+    return frozenset(found)
+
+
+def _next(comment: Node) -> Node | None:
+    after = comment.next_named_sibling
+    while after is not None and after.type == "comment":  # The reason goes on below.
+        after = after.next_named_sibling
+    return after
+
+
+def _all_of(node: Node | None, line: int) -> set[int]:
+    """All lines of a short statement that touches this line. Not what a function does."""
+    if node is None or any(_find(node, {"statement_block"})):
+        return set()
+    lines = set(range(_line(node), int(node.end_point[0]) + 2))
+    return lines if line in lines else set()
+
+
 def _source(node: Node | None) -> str:
-    """The code of a node, without its comments."""
     if node is None or node.text is None:
         return ""
-    text, start = node.text, node.start_byte
-    for comment in reversed(list(_find(node, {"comment"}))):
-        text = text[: comment.start_byte - start] + text[comment.end_byte - start :]
-    return text.decode(errors="replace")
+    return node.text.decode(errors="replace")
 
 
-def _find(node: Node, kinds: set[str], into_functions: bool = True) -> Iterator[Node]:
-    waiting = list(reversed(node.children))
+def _find(
+    node: Node, kinds: set[str], into_functions: bool = True, into_loops: bool = True
+) -> Iterator[Node]:
+    waiting = list(reversed(node.named_children))
     while waiting:
         child = waiting.pop()
         if child.type in kinds:
             yield child
-        if into_functions or child.type not in FUNCTIONS:
-            waiting.extend(reversed(child.children))
+        closed = (not into_functions and child.type in FUNCTIONS) or (
+            not into_loops and child.type in ANY_LOOP
+        )
+        if not closed and child.named_child_count:
+            waiting.extend(reversed(child.named_children))
 
 
 def _line(node: Node) -> int:
@@ -96,13 +156,15 @@ def _name(node: Node | None) -> str:
         return _name(node.child_by_field_name("function"))
     if node.type in ("identifier", "this", "property_identifier"):
         return _source(node)
-    if node.type in ("await_expression", "parenthesized_expression", "non_null_expression"):
+    if node.type == "await_expression" or node.type in AROUND:
         return _name(node.named_children[0]) if node.named_children else ""
     return ""
 
 
 def _plain(node: Node | None) -> str:
     """The text in a string, or nothing if it is something else."""
+    if node is not None and node.type == "computed_property_name" and node.named_children:
+        node = node.named_children[0]  # Such as { ["Idempotency-Key"]: key }.
     if node is None or node.type not in ("string", "template_string"):
         return ""
     return _source(node)[1:-1]
@@ -127,7 +189,44 @@ def _given(call: Node) -> list[Node]:
     inputs = call.child_by_field_name("arguments")
     if inputs is None or inputs.type != "arguments":
         return []
-    return [child for child in inputs.named_children if child.type != "comment"]
+    return [_bare(child) for child in inputs.named_children if child.type != "comment"]
+
+
+def _bare(node: Node) -> Node:
+    """The value in "value as Type"."""
+    while node.type in AROUND and node.named_children:
+        node = node.named_children[0]
+    return node
+
+
+def _object(node: Node) -> Given:
+    """What is in an object."""
+    found = Given()
+    for child in node.named_children:
+        if child.type == "spread_element" and child.named_children:
+            inside = _bare(child.named_children[0])
+            if inside.type == "object":
+                found.add(_object(inside))
+            else:
+                found.parts.append(Part("", _source(inside)))
+    for name, value in _pairs(node).items():
+        value = _bare(value)
+        found.values[name] = _source(value)
+        if value.type == "object":
+            found.add(_object(value), name)
+    return found
+
+
+def _inputs(given: Sequence[Node]) -> Given:
+    found = Given()
+    for number, value in enumerate(given):
+        if value.type == "object":
+            found.add(_object(value), str(number))
+        elif value.type == "spread_element":
+            found.parts.append(Part("*", _source(value.named_children[0])))
+        elif value.type not in FUNCTIONS:
+            found.parts.append(Part(str(number), _source(value)))
+    return found
 
 
 def _leaves(body: Node | None) -> bool:
@@ -148,13 +247,19 @@ class _Reader:
         self.case = ""
         self.names: dict[int, tuple[str, str, Mapping[str, int]]] = {}
         """For a function without a name: a name, the tool that it is for, and its promises."""
-        self.repeating: dict[int, int] = {}
+        self.repeating: dict[int, Again] = {}
 
     def read(self, root: Node) -> None:
         uses = set()
-        for node in _find(root, {"import_statement"}):
-            uses.add(_library(_plain(node.child_by_field_name("source"))))
-        for node in _find(root, {"call_expression"}):
+        for node in root.named_children:
+            if node.type != "import_statement":  # They are never inside something else.
+                continue
+            library = _library(_plain(node.child_by_field_name("source")))
+            uses.add(library)
+            for name in _find(node, {"identifier"}):
+                if library or _source(name)[:1].isupper():
+                    self.file.owners[_source(name)] = library or "ours"
+        for node in _find(root, {"call_expression"}) if "require" in _source(root) else ():
             if _name(node) == "require" and (given := _given(node)):
                 uses.add(_library(_plain(given[0])))
         self.file.uses = frozenset(uses - {""})
@@ -175,18 +280,24 @@ class _Reader:
             self._read_if(node)
         elif kind == "switch_case":
             before, self.case = self.case, _plain(node.child_by_field_name("value"))
-            self._visit_all(node.children)
+            self._visit_all(node.named_children)
             self.case = before
         else:
             if kind == "object":
                 self._read_object(node)
             elif kind in ("variable_declarator", "assignment_expression"):
                 self._read_value(node)
-            self._visit_all(node.children)
+            elif kind in ("required_parameter", "public_field_definition"):
+                at = node.child_by_field_name("pattern") or node.child_by_field_name("name")
+                self._owned(_source(at), _source(node.child_by_field_name("type")).strip(": "))
+            elif kind == "return_statement" and node.named_children:
+                self.function.returns.append(_source(node.named_children[0]))
+            self._visit_all(node.named_children)
 
     def _visit_all(self, nodes: Sequence[Node]) -> None:
         for node in nodes:
-            self._visit(node)
+            if node.named_child_count:  # A name or a number alone does nothing.
+                self._visit(node)
 
     # Functions.
 
@@ -219,13 +330,27 @@ class _Reader:
         function.tool, function.hints = tool, hints
         before = (self.function, self.again, self.arms, self.case)
         self.function, self.again, self.arms, self.case = function, (), (), ""
-        self._visit_all(node.children)
+        body = node.child_by_field_name("body")
+        if body is not None and body.type != "statement_block":
+            function.returns.append(_source(_bare(body)))
+        self._visit_all(node.named_children)
         self.function, self.again, self.arms, self.case = before
         self.file.functions.append(function)
+
+    def _owned(self, name: str, made: str) -> None:
+        """Remember what a name belongs to, such as client = new Stripe(key)."""
+        if not re.match(r"[A-Z]", made):
+            return
+        first = re.split(r"\W", made)[0]
+        known = {"Stripe": "stripe", "Razorpay": "razorpay"}
+        self.file.owners[name] = self.file.owners.get(first) or known.get(first, "ours")
 
     def _read_object(self, node: Node) -> None:
         """A tool that is an object: a description, its inputs, and what to run."""
         parts = _pairs(node)
+        for key, value in parts.items():
+            if value.type in ("identifier", "member_expression"):
+                self.file.runs[key] = _name(value).rsplit(".", 1)[-1]
         address = parts.get("url") or parts.get("path")
         name = _plain(parts.get("name"))
         if name and address is not None and _plain(parts.get("method")).upper() == "POST":
@@ -264,9 +389,26 @@ class _Reader:
         value = node.child_by_field_name("value") or node.child_by_field_name("right")
         if at is None or value is None or value.type in FUNCTIONS:
             return
+        value, source = _bare(value), _source(_bare(value))
+        if at.type in ("member_expression", "subscript_expression"):
+            # Such as headers["Idempotency-Key"] = key.
+            owner = _name(at.child_by_field_name("object")).rsplit(".", 1)[-1]
+            key = at.child_by_field_name("property") or at.child_by_field_name("index")
+            if owner and owner != "this" and key is not None:
+                self._held(owner).values[_plain(key) or _source(key)] = source
         name = _name(at).rsplit(".", 1)[-1] or re.split(r"\W", _source(at))[0]
-        if name:
-            self.function.made.append((name, _line(value), _source(value)))
+        if not name:
+            return
+        self.function.made.append((name, _line(value), source))
+        if value.type == "object":
+            self._held(name).add(_object(value))
+        elif at.type in ("identifier", "member_expression"):
+            self._held(name).parts.append(Part("", source))
+        if value.type == "new_expression":
+            self._owned(name, _name(value.child_by_field_name("constructor")))
+
+    def _held(self, name: str) -> Given:
+        return self.function.objects.setdefault(name, Given())
 
     # Calls.
 
@@ -288,12 +430,22 @@ class _Reader:
             at = called.child_by_field_name("property") if called else None
             self.function.calls.append(
                 Call(
-                    name, _line(at or node), source, first, named, self.again, self.arms, self.case
+                    name,
+                    _line(at or node),
+                    source,
+                    first,
+                    named,
+                    _inputs(given),
+                    self.again,
+                    self.arms,
+                    self.case,
                 )
             )
         before = self.again
-        if RETRIES.match(last) and leaves_doubt(source):
-            self.again = (*before, Again(f"{name}()", _line(node), "wrapper"))
+        settings = " ".join(_source(item) for item in given if item.type not in FUNCTIONS)
+        sure = repeats(settings) if RETRIES.match(last) else False
+        if sure is not False:
+            self.again = (*before, Again(f"{name}()", _line(node), "wrapper", sure is True))
             for item in given:
                 if item.type in ("identifier", "member_expression"):
                     self.file.marked.append(Marked(_name(item).rsplit(".", 1)[-1], self.again[-1]))
@@ -302,7 +454,7 @@ class _Reader:
             for item in given[1:2]:
                 if item.type in ("identifier", "member_expression"):
                     self.file.marked.append(Marked(_name(item).rsplit(".", 1)[-1], again))
-        self._visit_all(node.children)
+        self._visit_all(node.named_children)
         self.again = before
 
     def _find_tool(self, name: str, given: Sequence[Node]) -> None:
@@ -338,31 +490,38 @@ class _Reader:
         body = node.child_by_field_name("body")
         start = node.child_by_field_name("initializer")
         counters = set(re.findall(r"(?:let|var)\s+(\w+)", _source(start)))
-        for part in _find(node, {"try_statement"}, into_functions=False) if body else ():
+        test = _source(node.child_by_field_name("condition"))
+        until = set(re.findall(r"[A-Za-z_$][\w$]*", test)) - counters
+        counted = {
+            _source(name)
+            for change in _find(node, {"update_expression", "augmented_assignment_expression"})
+            for name in _find(change, {"identifier"})
+        }
+        others = _other_each_time(body, counters) if body else set()
+        for part in _find(body, {"try_statement"}, False, False) if body else ():
             watched = part.child_by_field_name("body")
             handler = part.child_by_field_name("handler")
             if watched is None or handler is None:
                 continue
-            ends = any(_find(watched, {"return_statement", "break_statement"}, False))
+            after = _after(part, body)
             last = handler.child_by_field_name("body")
-            stops = _leaves(last) and not _ends_with(last, "continue_statement")
-            stops = stops or is_picky(_source(handler))
-            used = {
-                _source(name)
-                for call in _find(watched, {"call_expression"}, False)
-                if not re.match(r"console|log|sleep|setTimeout", _name(call))
-                for item in _given(call)
-                for name in [item, *_find(item, {"identifier"})]
-                if name.type == "identifier"
-            }
-            if ends and not stops and not used & counters:
-                self.repeating[id_of(part)] = _line(node)
-        self._visit_all(node.children)
+            goes_on = _ends_with(last, "continue_statement") or not (
+                _leaves(last) or any(line.type in LEAVING for line in after)
+            )
+            if (
+                goes_on
+                and _ends(watched, after, until)
+                and not is_picky(_source(handler))
+                and not _used(watched) & others
+            ):
+                every = frozenset(counters | counted)
+                self.repeating[id_of(part)] = Again("This loop", _line(node), "loop", True, every)
+        self._visit_all(node.named_children)
 
     def _read_try(self, node: Node) -> None:
         body, handler = node.child_by_field_name("body"), node.child_by_field_name("handler")
-        line = self.repeating.get(id_of(node), 0)
-        again = (Again("This loop", line, "loop"),) if line else ()
+        repeating = self.repeating.get(id_of(node))
+        again = (repeating,) if repeating else ()
         inside = handler.child_by_field_name("body") if handler else None
         if body and inside and handler:
             for part in _find(inside, {"return_statement"}, into_functions=False):
@@ -397,6 +556,71 @@ class _Reader:
         self.again, self.arms = self.again + again, (*self.arms, (id_of(node), side, leaves))
         self._visit_all(body.children if body.type in BLOCKS else [body])
         self.again, self.arms = before
+
+
+def _after(part: Node, body: Node | None) -> Sequence[Node]:
+    """The lines below it in the same block."""
+    lines = body.named_children if body else []
+    place = next((n for n, line in enumerate(lines) if line.id == part.id), None)
+    return [] if place is None else lines[place + 1 :]
+
+
+def _ends(watched: Node, after: Sequence[Node], until: set[str]) -> bool:
+    """Whether the loop is over when the call in this "try" worked."""
+    calls = [
+        call.start_byte
+        for call in _find(watched, {"call_expression"}, False)
+        if not LOGS.search(_name(call)) and not TAKES.search(_name(call))
+    ]
+    if not calls:
+        return False
+    first = min(calls)
+    for node in _find(watched, {"return_statement", "assignment_expression"}, False):
+        if node.type == "return_statement":
+            if node.end_byte >= first:
+                return True
+        elif _name(node.child_by_field_name("left")) in until and node.end_byte >= first:
+            return True  # Such as done = true, in "while (!done)".
+    if any(node.start_byte >= first for node in _find(watched, {"break_statement"}, False, False)):
+        return True
+    leaving = {"return_statement", "break_statement"}
+    return any(line.type in leaving or any(_find(line, leaving, False, False)) for line in after)
+
+
+def _other_each_time(body: Node, counters: set[str]) -> set[str]:
+    """Names that mean something else in each round, such as job = queue.shift()."""
+    found = set(counters)
+    for made in _find(body, {"variable_declarator", "assignment_expression"}, False, False):
+        at = made.child_by_field_name("name") or made.child_by_field_name("left")
+        value = made.child_by_field_name("value") or made.child_by_field_name("right")
+        if at is None or value is None or KEYED.search(_source(at)):
+            continue
+        inside = [value, *_find(value, {"call_expression", "identifier"}, False)]
+        if any(
+            (node.type == "call_expression" and TAKES.search(_name(node)))
+            or (node.type == "identifier" and _source(node) in found)
+            for node in inside
+        ):
+            found |= {_source(n) for n in [at, *_find(at, {"identifier"})]}
+            found |= {_source(n) for n in _find(at, {"shorthand_property_identifier_pattern"})}
+    return found
+
+
+def _used(watched: Node) -> set[str]:
+    """Names that go into calls. Not those that are only in a key or in a message."""
+    found = set()
+    for call in _find(watched, {"call_expression"}, False):
+        if LOGS.search(_name(call)):
+            continue
+        waiting = _given(call)
+        while waiting:
+            node = waiting.pop()
+            if node.type == "pair" and KEYED.search(_source(node.child_by_field_name("key"))):
+                continue
+            if node.type in ("identifier", "shorthand_property_identifier"):
+                found.add(_source(node))
+            waiting += node.children
+    return found
 
 
 def id_of(node: Node) -> int:

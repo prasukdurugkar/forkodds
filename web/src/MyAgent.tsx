@@ -15,7 +15,7 @@ const SIZES = {
 type Size = keyof typeof SIZES;
 
 export function MyAgent() {
-  const { found, state, error, look, example } = useMyAgent(SECRET);
+  const { found, state, error, busy, look, example } = useMyAgent(SECRET);
   return (
     <section className="mine" id="my-agent">
       <h2>Test your own agent</h2>
@@ -24,6 +24,10 @@ export function MyAgent() {
         starts yours again and again with a pretend Stripe or Razorpay, makes things go wrong, and
         tells you how often a customer gets paid twice, and how to fix it.
       </p>
+      <p className="meaning">
+        For a first look at your code, run <code>forkodds scan</code> in its folder. It takes seconds,
+        starts nothing, and points at the lines that can pay twice.
+      </p>
       {state === "missing" && <OnYourComputer />}
       {state === "locked" && (
         <p className="meaning">
@@ -31,7 +35,7 @@ export function MyAgent() {
           page start your agent. ForkOdds prints it when you run <code>forkodds serve</code>.
         </p>
       )}
-      {state === "ready" && <Bench found={found} error={error} look={look} example={example} />}
+      {state === "ready" && <Bench found={found} error={error} busy={busy} look={look} example={example} />}
     </section>
   );
 }
@@ -56,11 +60,12 @@ function OnYourComputer() {
 interface BenchProps {
   found: Found | null;
   error: string;
+  busy: boolean;
   look: (place: Partial<Place>) => void;
   example: (company: Company) => void;
 }
 
-function Bench({ found, error, look, example }: BenchProps) {
+function Bench({ found, error, busy, look, example }: BenchProps) {
   const { status, test, running, start, stop } = useRealTest();
   const [folder, setFolder] = useState("");
   const [command, setCommand] = useState("");
@@ -108,7 +113,7 @@ function Bench({ found, error, look, example }: BenchProps) {
             Its folder
             <input type="text" value={folder} spellCheck={false} onChange={(e) => setFolder(e.target.value)} />
           </label>
-          <label className="stacked">
+          {(command || !found.has_settings || folder !== found.folder) && <label className="stacked">
             The command that starts it
             <input
               type="text"
@@ -118,7 +123,7 @@ function Bench({ found, error, look, example }: BenchProps) {
               disabled={found.has_settings && folder === found.folder}
               onChange={(e) => setCommand(e.target.value)}
             />
-          </label>
+          </label>}
           {found.has_settings && (
             <p className="help">Using the settings in forkodds.toml, in that folder. You can edit that file.</p>
           )}
@@ -187,7 +192,7 @@ function Bench({ found, error, look, example }: BenchProps) {
 
       <div className="outcome-column">
         {error && <p className="judgement unsafe">{error}</p>}
-        {!running && <Missing found={found} onExample={example} />}
+        {!running && <Missing found={found} busy={busy} onExample={example} />}
         {test ? (
           <Outcome test={test} />
         ) : (
@@ -200,7 +205,8 @@ function Bench({ found, error, look, example }: BenchProps) {
   );
 }
 
-function Missing({ found, onExample }: { found: Found; onExample: (company: Company) => void }) {
+function Missing(props: { found: Found; busy: boolean; onExample: (company: Company) => void }) {
+  const { found, busy, onExample } = props;
   if (!found.start && !found.has_settings) {
     return (
       <div className="missing">
@@ -211,8 +217,8 @@ function Missing({ found, onExample }: { found: Found; onExample: (company: Comp
             : "Write its folder and command on the left. Or start with a small example that works, and that makes a real mistake you can fix."}
         </p>
         <div className="ways">
-          <button type="button" onClick={() => onExample("razorpay")}>Make a Razorpay example</button>
-          <button type="button" onClick={() => onExample("stripe")}>Make a Stripe example</button>
+          <button type="button" disabled={busy} onClick={() => onExample("razorpay")}>Make a Razorpay example</button>
+          <button type="button" disabled={busy} onClick={() => onExample("stripe")}>Make a Stripe example</button>
         </div>
       </div>
     );

@@ -1,0 +1,157 @@
+.code {
+  margin-top: clamp(2rem, 4vw, 3.2rem);
+  padding: 1.1rem 0;
+  border-radius: var(--panel);
+  background: #0f1522;
+  color: #edf1f7;
+  font-size: clamp(0.92rem, 1.2vw, 1.08rem);
+  line-height: 1.5;
+  list-style: none;
+  overflow: clip;
+}
+
+:global([data-theme="dark"]) .code {
+  background: #05070b;
+}
+
+.code li:not([data-marked]),
+.code button {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr) 20px;
+  gap: 1.1rem;
+  width: 100%;
+  padding: 0.16rem 1.4rem;
+}
+
+.code i {
+  color: #8f9bb0;
+  font: 0.875em/1.7 var(--mono);
+}
+
+.code code {
+  padding-left: calc(var(--indent, 0ch) + 2ch);
+  line-height: 1.7;
+  text-indent: -2ch;
+  overflow-wrap: anywhere;
+}
+
+.code button {
+  align-items: center;
+  min-height: 44px;
+  border: 0;
+  background: #4a1328;
+  color: #ffffff;
+  text-align: left;
+  transition: background-color 0.2s;
+}
+
+.code button:hover {
+  background: #611a35;
+}
+
+.code button:focus-visible {
+  outline: 3px solid #ffc53d;
+  outline-offset: -3px;
+}
+
+.code button i,
+.code button svg {
+  color: #ffb3c5;
+}
+
+.finding {
+  padding: 1.1rem 1.4rem 1.3rem calc(2ch + 2.5rem);
+  background: var(--raise);
+  color: var(--ink);
+}
+
+.finding:not([hidden]) {
+  animation: open 0.35s var(--ease);
+}
+
+.finding h3 {
+  font-size: 1.3rem;
+}
+
+.finding p {
+  max-width: 66ch;
+  margin-top: 0.5rem;
+  font-size: 1.05rem;
+}
+
+.finding .fix {
+  max-width: none;
+  margin-top: 0.8rem;
+}
+
+.finding .fix code {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: var(--press);
+  background: var(--good-tint);
+  line-height: 1.5;
+  text-indent: 0;
+}
+
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .finding:not([hidden]) {
+    animation: none;
+  }
+}
+
+.end {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  align-items: center;
+  gap: 1.2rem clamp(1.5rem, 4vw, 3.5rem);
+  margin-top: 1.4rem;
+}
+
+.end p {
+  max-width: 56ch;
+  color: var(--soft);
+}
+
+.end a {
+  color: var(--accent);
+}
+
+@media (max-width: 860px) {
+  .end {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 699px) {
+  .code {
+    margin-top: 1.5rem;
+    font-size: 0.88rem;
+  }
+
+  .code li:not([data-marked]),
+  .code button {
+    gap: 0.6rem;
+    padding-inline: 0.8rem;
+  }
+
+  .code li:not([data-marked]) {
+    grid-template-columns: 2ch minmax(0, 1fr);
+  }
+
+  .finding {
+    padding: 0.9rem 0.8rem 1rem;
+  }
+
+  .finding .fix code {
+    display: block;
+    margin: 0.35rem 0 0;
+  }
+}

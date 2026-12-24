@@ -354,7 +354,7 @@ export function Chamber({
         money, and each has a button that tells its story.
       </p>
       {!given && (
-        <button type="button" className={styles.again} disabled={!done} onClick={() => setSeed((old) => old + 101)}>
+        <button type="button" className={styles.again} aria-disabled={!done} onClick={() => done && setSeed((old) => old + 101)}>
           <ArrowClockwiseIcon size={18} aria-hidden />
           Run it again
         </button>

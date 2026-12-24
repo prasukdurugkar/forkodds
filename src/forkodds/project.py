@@ -5,6 +5,7 @@ import shlex
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from difflib import get_close_matches
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
@@ -14,6 +15,7 @@ from forkodds.files import load_agent, load_function, load_world
 from forkodds.guard.rules import Rules, rules_from
 from forkodds.models import PRETEND, connect
 from forkodds.models.chat import FunctionModel
+from forkodds.models.prices import Prices
 from forkodds.scenario import ScenarioWorld, read_scenario
 from forkodds.settings import Section, read_odds, read_toml
 from forkodds.study import Plan
@@ -166,7 +168,7 @@ def read_project(file: Path) -> Project:
     )
     job = root.section("job")
     make_world: Callable[[], World]
-    if job.raw("world", None) in COMPANIES:
+    if job.text("world", None) in COMPANIES:
         company = COMPANIES[job.text("world")]
         if "support" in root and company.name not in DESKS:
             raise root.wrong("support", f"only works with world = {' or '.join(DESKS)}")
@@ -175,9 +177,17 @@ def read_project(file: Path) -> Project:
             raise root.wrong("support", "is missing. Tickets and orders need a [support] section")
         shop = read_shop(root, job, company)
         make_world = partial(DESKS[company.name], shop, store) if store else partial(company, shop)
-        name = make_world().title
+        example = make_world()
+        name = example.title
+        if example.limit > (most := example.most_harm()):
+            raise job.wrong("limit", f"can never be reached: no run can harm more than {most:g}")
     elif "world" in job:
-        path, _, wanted = job.text("world").rpartition(".py")
+        if ".py" not in (given := job.text("world")):
+            meant = get_close_matches(given, COMPANIES, 1)
+            hint = f'Did you mean "{meant[0]}"? It' if meant else "It"
+            known = ", ".join(COMPANIES)
+            raise job.wrong("world", f'is "{given}". {hint} can be {known}, or a file: my_world.py')
+        path, _, wanted = given.rpartition(".py")
         make_world = load_world(f"{file.parent / (path + '.py')}{wanted}")
         name = job.text("name", make_world().title)
         job.done()
@@ -236,6 +246,10 @@ def _read_agent(s: Section, folder: Path) -> AgentSettings:
             effort=s.text("effort", "low"),
             temperature=s.number("temperature", 0.7, 0, 2),
         )
+        if "prices" in s:
+            if not settings.url:
+                raise s.wrong("prices", "is only for an AI at another address. Give its url too")
+            settings = replace(settings, prices=_read_prices(s))
     else:
         environment = s.section("environment")
         values = {name: environment.text(name) for name in environment.names()}
@@ -316,6 +330,7 @@ def _read_test(s: Section) -> TestSettings:
 def open_agent(project: Project, instructions: str | None = None) -> Iterator[AgentProcess]:
     """Connect to the agent. The spending limit is already set."""
     agent, test = project.agent, project.test
+    prices = Prices(*agent.prices) if agent.prices else None
     if agent.kind == "ai":
         if ".py" in agent.target:
             model: Model = load_agent(str(project.folder / agent.target))
@@ -326,7 +341,7 @@ def open_agent(project: Project, instructions: str | None = None) -> Iterator[Ag
             pretend = careless_desk(example) if isinstance(example, Desk) else careless(example)
             yield _process(project, pretend, None)
             return
-        with connect(agent.target, agent.url, agent.effort, agent.temperature) as model:
+        with connect(agent.target, agent.url, agent.effort, agent.temperature, prices) as model:
             yield _process(project, model, instructions)
         return
     if instructions is not None:
@@ -341,7 +356,6 @@ def open_agent(project: Project, instructions: str | None = None) -> Iterator[Ag
         HttpUpstream,
         Launcher,
         LiveProcess,
-        Prices,
         WebhookAgent,
     )
 
@@ -355,7 +369,6 @@ def open_agent(project: Project, instructions: str | None = None) -> Iterator[Ag
     else:
         function = load_function(str(project.folder / agent.target))
         launcher = FunctionAgent(Path(agent.target).name, function)
-    prices = Prices(*agent.prices) if agent.prices else None
     upstream = HttpUpstream(agent.openai_url, agent.anthropic_url, prices)
     # Only listens to other computers when the settings say that the agent runs on one.
     gateway = Gateway("0.0.0.0" if agent.address else "127.0.0.1", _port(agent), agent.address)

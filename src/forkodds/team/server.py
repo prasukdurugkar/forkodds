@@ -5,6 +5,7 @@ import math
 import re
 import secrets
 import socket
+import sqlite3
 import tempfile
 import threading
 import time
@@ -106,7 +107,8 @@ class Team:
         self.demo_code = secrets.token_urlsafe(24)
         """Opens the demo of the guard without an account. Only this computer can reach it."""
         self._https = https
-        self._cookie = "__Host-forkodds" if https else "forkodds"
+        # Browsers share cookies between all ports of a computer, so each place has its own name.
+        self._cookie = f"{'__Host-' if https else ''}forkodds-{store.mark()}"
         self._limiter = Limiter()
         self._slow = threading.Semaphore(4)
         """Checking a password takes 32 MB, so only a few happen at a time."""
@@ -249,7 +251,10 @@ class Team:
 
     async def _health(self, request: Request) -> Response:
         """For whatever restarts the server when it stops working."""
-        await run_in_threadpool(self.store.empty)
+        try:
+            await run_in_threadpool(self.store.check)
+        except sqlite3.Error as problem:
+            return JSONResponse({"ok": False, "problem": f"The database: {problem}"}, 503)
         return JSONResponse({"ok": True})
 
     def report_page(self, request: Request) -> Response:
@@ -661,22 +666,27 @@ def run(
     demo: Demo | None = None,
 ) -> None:
     """``rules`` turn on the guard for refunds."""
-    store = Store(folder)
-    guard = Service(rules, store.path, demo=demo) if rules else None
+    from forkodds.world import WorldError
+
+    try:
+        store = Store(folder)
+        store.check()
+        guard = Service(rules, store.path, demo=demo) if rules else None
+    except (sqlite3.Error, OSError) as problem:
+        raise WorldError(
+            f"I can't use the data in {folder.resolve()}: {problem}. Is it open in another "
+            "program, or read-only? If it is damaged, put a copy back with --restore."
+        ) from problem
     team = Team(store, https, guard)
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
-    address = f"http://{shown}:{port}"
-    with socket.socket() as probe:
-        # Uvicorn reports a busy port only in its log.
-        if probe.connect_ex(("127.0.0.1" if host == "0.0.0.0" else host, port)) == 0:
-            from forkodds.world import WorldError
-
-            command = f"forkodds {'guard' if guard else 'team'}"
-            raise WorldError(
-                f"Port {port} is in use. If that is ForkOdds in another terminal: the guard brings "
-                "the dashboard with it, so for the same data you only need the guard. To run both, "
-                f"with a --data folder each: {command} --port {port + 1}"
-            )
+    address = f"http://{f'[{shown}]' if ':' in shown else shown}:{port}"
+    if _in_use(host, port):
+        command = f"forkodds {'guard' if guard else 'team'}"
+        raise WorldError(
+            f"Port {port} is in use. If that is ForkOdds in another terminal: the guard brings "
+            "the dashboard with it, so for the same data you only need the guard. To run both, "
+            f"with a --data folder each: {command} --port {port + 1}"
+        )
     if demo:
         print(
             f"Open {address}/demo/{team.demo_code}\n\n"
@@ -714,6 +724,21 @@ def run(
         if guard:
             guard.close()
         store.close()
+
+
+def _in_use(host: str, port: int) -> bool:
+    """Uvicorn reports a busy port only in its log."""
+    from forkodds.world import WorldError
+
+    try:
+        socket.getaddrinfo(host, port)
+    except (OSError, UnicodeError):
+        raise WorldError(f"This computer has no address {host}. Leave out --host.") from None
+    try:
+        with socket.create_connection(("127.0.0.1" if host == "0.0.0.0" else host, port), 2):
+            return True
+    except OSError:
+        return False
 
 
 def _about_guard(guard: Service, address: str) -> str:

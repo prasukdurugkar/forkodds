@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Collection, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -28,6 +28,8 @@ State = Literal["waiting", "sending", "unknown", "unclear", "done", "refused", "
 MOVED: tuple[State, ...] = ("sending", "unknown", "unclear", "done")
 """Money moved, or may have."""
 OPEN: tuple[State, ...] = ("sending", "unknown")
+BUSY = 5
+"""In seconds. How long to wait while another program writes. An agent is waiting too."""
 OURS = "(? = '' OR company = ?)"
 
 SCHEMA = """
@@ -98,7 +100,7 @@ class Ledger:
         self._lock = threading.RLock()
         self._now = now
         self._ours, self.thing = ("", ""), "refund"
-        self._db = sqlite3.connect(path or ":memory:", check_same_thread=False, timeout=30)
+        self._db = sqlite3.connect(path or ":memory:", check_same_thread=False, timeout=BUSY)
         self._db.row_factory = sqlite3.Row
         if path:
             self._db.execute("PRAGMA journal_mode = WAL")
@@ -124,10 +126,10 @@ class Ledger:
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 yield self._db
+                self._db.commit()
             except BaseException:
                 self._db.rollback()
                 raise
-            self._db.commit()
 
     @contextmanager
     def _reading(self) -> Iterator[None]:
@@ -360,7 +362,7 @@ class Ledger:
         if not rows:
             return None
         if (rows[0]["used"] or 0) < self._now() - 60:
-            with self.change() as db:
+            with suppress(sqlite3.Error), self.change() as db:  # Only for people to look at.
                 db.execute("UPDATE agents SET used = ? WHERE id = ?", (self._now(), rows[0]["id"]))
         return str(rows[0]["name"])
 

@@ -66,7 +66,7 @@ class Section:
         value = self.raw(key, default)
         if value is default:
             return value
-        if value not in options:
+        if not isinstance(value, str) or value not in options:
             known = ", ".join(f'"{name}" ({meaning})' for name, meaning in options.items())
             raise self.wrong(key, f"must be one of: {known}")
         return value
@@ -105,12 +105,24 @@ class Section:
 
 
 def read_toml(file: Path) -> Section:
+    if not file.exists():
+        raise WorldError(f"There is no file {file}.")
     try:
-        return Section(file, "", tomllib.loads(file.read_text(encoding="utf-8-sig")))
-    except FileNotFoundError:
-        raise WorldError(f"There is no file {file}.") from None
+        return Section(file, "", tomllib.loads(read_words(file)))
     except tomllib.TOMLDecodeError as problem:
         raise WorldError(f"{file.name} can't be read: {problem}") from None
+
+
+def read_words(file: Path) -> str:
+    """The text in a file that a person wrote, in any of the ways that Windows saves it."""
+    try:
+        found = file.read_bytes()
+        marked = found.startswith((b"\xff\xfe", b"\xfe\xff"))
+        return found.decode("utf-16" if marked else "utf-8-sig").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        raise WorldError(f"{file.name} can't be read. Save it again as UTF-8.") from None
+    except OSError as problem:
+        raise WorldError(f"{file} can't be read: {problem.strerror}") from None
 
 
 def read_odds(text: str) -> float:

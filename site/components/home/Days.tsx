@@ -203,7 +203,7 @@ export function Days() {
         it is drawn. Most days end well and curl away. {picture?.lost.length ?? 0} days in this picture lost the money,
         and each has a button that tells its story.
       </p>
-      <button type="button" className={styles.again} disabled={!done} onClick={() => setSeed((old) => old + 101)}>
+      <button type="button" className={styles.again} aria-disabled={!done} onClick={() => done && setSeed((old) => old + 101)}>
         <ArrowClockwiseIcon size={18} aria-hidden />
         Run it again
       </button>

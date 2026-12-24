@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS results (
     id INTEGER PRIMARY KEY, project TEXT NOT NULL, branch TEXT NOT NULL, version TEXT NOT NULL,
     sender TEXT NOT NULL, received REAL NOT NULL, report TEXT NOT NULL, facts TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS results_by_project ON results (project, id);
+CREATE TABLE IF NOT EXISTS mark (one INTEGER PRIMARY KEY, mark TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS history (
     id INTEGER PRIMARY KEY, at REAL NOT NULL, who TEXT NOT NULL, did TEXT NOT NULL);
 """
@@ -75,6 +76,21 @@ class Store:
 
     def close(self) -> None:
         self._db.close()
+
+    def mark(self) -> str:
+        """Tells this folder from others."""
+        with self._change() as db:
+            db.execute("INSERT OR IGNORE INTO mark VALUES (1, ?)", (secrets.token_hex(4),))
+            return str(db.execute("SELECT mark FROM mark").fetchone()[0])
+
+    def check(self) -> None:
+        """Raises sqlite3.Error if nothing can be written."""
+        with closing(sqlite3.connect(self.path, timeout=0)) as db:
+            try:
+                db.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as problem:
+                if problem.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                    raise  # Busy is fine: somebody is writing, so it works.
 
     @contextmanager
     def _change(self) -> Iterator[sqlite3.Connection]:

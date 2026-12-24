@@ -1,10 +1,16 @@
 """Reads Python with the parser that Python itself has. Nothing is imported or run."""
 
 import ast
+import copy
+import io
+import re
+import tokenize
 import warnings
 from collections.abc import Iterator, Mapping
 
 from forkodds.scan.code import (
+    ALLOWED,
+    KEYED,
     RETRIES,
     Again,
     Arm,
@@ -12,10 +18,13 @@ from forkodds.scan.code import (
     Excuse,
     File,
     Function,
+    Given,
     Marked,
+    Part,
     described,
     is_picky,
     leaves_doubt,
+    repeats,
 )
 
 Anything = ast.FunctionDef | ast.AsyncFunctionDef
@@ -44,6 +53,17 @@ WRAPS_A_TOOL = {
 SCHEMAS = {"input_schema", "inputSchema", "parameters", "args_schema"}
 RUNS = {"execute", "func", "function", "handler", "callable", "fn"}
 POLICIES = {"retry", "retry_policy"}
+AGENTS = {"create_agent", "create_react_agent", "ToolNode", "bind_tools", "AgentExecutor"}
+"""Functions that get a list of tools."""
+TAKES = {
+    "get_nowait", "pop", "popleft", "next", "receive", "receive_message", "receive_messages",
+    "recv", "dequeue", "lpop", "rpop", "blpop", "brpop", "fetchone", "poll", "read", "readline",
+    "input", "listen", "take", "lease", "consume",
+}  # fmt: skip
+"""Functions that give something else each time."""
+LOGS = {
+    "print", "debug", "info", "warning", "error", "exception", "log", "sleep",
+}  # fmt: skip
 
 
 def read_python(path: str, text: str) -> File:
@@ -51,10 +71,42 @@ def read_python(path: str, text: str) -> File:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # Such as a wrong "\d" in somebody else's code.
         module = ast.parse(text)
-    file = File(path, "python", text.splitlines())
+    file = File(path, "python", _fine(text))
     reader = _Reader(file)
     reader.read(module)
     return file
+
+
+SPACE = {tokenize.NL, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING}
+
+
+def _fine(text: str) -> frozenset[int]:
+    """The lines of a statement with a comment that says so, at its end or right above it."""
+    if not ALLOWED.search(text):
+        return frozenset()
+    found: set[int] = set()
+    start = above = last = 0
+    """Where this statement starts, and the lines of the last two comments that say so."""
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(text).readline):
+            line = token.start[0]
+            if token.type == tokenize.COMMENT:
+                if ALLOWED.search(token.string):
+                    found.add(line)
+                    last = line
+                    if not start:
+                        above = line
+                elif not start and above == line - 1:
+                    above = line  # The reason goes on in the next line.
+            elif token.type == tokenize.NEWLINE:
+                if last == line or above == start - 1 > 0:
+                    found |= set(range(start, line + 1))
+                start = 0
+            elif not start and token.type not in SPACE:
+                start = line
+    except (tokenize.TokenError, SyntaxError):
+        pass  # What was found before is still right.
+    return frozenset(found)
 
 
 def _name(node: ast.AST) -> str:
@@ -97,6 +149,70 @@ def _inside(nodes: list[ast.stmt]) -> Iterator[ast.AST]:
             waiting.extend(ast.iter_child_nodes(node))
 
 
+def _object(node: ast.AST | None) -> Given | None:
+    """What is in a dict, if this is one."""
+    found = Given()
+    if isinstance(node, ast.Dict):
+        for key, value in zip(node.keys, node.values, strict=True):
+            if key is None:
+                found.parts.append(Part("", ast.unparse(value)))
+            elif isinstance(key, ast.Constant):
+                _put(found, str(key.value), value)
+        return found
+    if isinstance(node, ast.Call) and _name(node.func) == "dict":
+        for given in node.args:
+            found.parts.append(Part("", ast.unparse(given)))
+        for word in node.keywords:
+            if word.arg:
+                _put(found, word.arg, word.value)
+            else:
+                found.parts.append(Part("", ast.unparse(word.value)))
+        return found
+    return None
+
+
+def _put(found: Given, name: str, value: ast.expr) -> None:
+    found.values[name] = ast.unparse(value)
+    if inside := _object(value):
+        found.add(inside, name)
+
+
+def _inputs(call: ast.Call) -> Given:
+    found = Given()
+    for number, value in enumerate(call.args):
+        if isinstance(value, ast.Starred):
+            found.parts.append(Part("*", ast.unparse(value.value)))
+        elif inside := _object(value):
+            found.add(inside, str(number))
+        else:
+            found.parts.append(Part(str(number), ast.unparse(value)))
+    for word in call.keywords:
+        if word.arg:
+            _put(found, word.arg, word.value)
+        elif inside := _object(word.value):
+            found.add(inside)
+        else:
+            found.parts.append(Part("", ast.unparse(word.value)))
+    return found
+
+
+LOOPS = ast.For | ast.AsyncFor | ast.While
+
+
+def _in_loop(nodes: list[ast.stmt]) -> Iterator[ast.AST]:
+    """Everything in these lines, except what is in loops or functions of their own."""
+    waiting: list[ast.AST] = list(nodes)
+    while waiting:
+        node = waiting.pop()
+        yield node
+        if not isinstance(node, Anything | ast.ClassDef | ast.Lambda | LOOPS):
+            waiting.extend(ast.iter_child_nodes(node))
+
+
+def _names(node: ast.AST) -> set[str]:
+    return {part.id for part in ast.walk(node) if isinstance(part, ast.Name)}
+
+
 def _leaves(body: list[ast.stmt]) -> bool:
     return bool(body) and isinstance(body[-1], ast.Return | ast.Raise | ast.Continue | ast.Break)
 
@@ -111,8 +227,10 @@ class _Reader(ast.NodeVisitor):
         self.arms: tuple[Arm, ...] = ()
         self.owner: ast.ClassDef | None = None
         self.case = ""
-        self.repeating: dict[int, int] = {}
-        """Each "try" that a loop runs again, with the line of the loop."""
+        self.repeating: dict[int, Again] = {}
+        """Each "try" that a loop runs again."""
+        self.retries: dict[str, Again] = {}
+        """Names of decorators that the project made, such as resilient = retry(...)."""
 
     def read(self, module: ast.Module) -> None:
         self.visit(module)
@@ -120,11 +238,19 @@ class _Reader(ast.NodeVisitor):
         self.file.uses = frozenset(self.uses)
 
     def visit_Import(self, node: ast.Import) -> None:
-        self.uses |= {alias.name.split(".")[0].lower() for alias in node.names}
+        for alias in node.names:
+            library = alias.name.split(".")[0].lower()
+            self.uses.add(library)
+            self.file.owners[alias.asname or alias.name.split(".")[0]] = library
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        if node.module and not node.level:
-            self.uses.add(node.module.split(".")[0].lower())
+        library = (node.module or "").split(".")[0].lower() if not node.level else ""
+        if library:
+            self.uses.add(library)
+        for alias in node.names:
+            name = alias.asname or alias.name
+            if library or name[:1].isupper():  # Our own "client" may be anything.
+                self.file.owners[name] = library or "ours"
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         before, self.owner = self.owner, node
@@ -141,14 +267,24 @@ class _Reader(ast.NodeVisitor):
         for decorator in node.decorator_list:
             self.visit(decorator)
         given = node.args
-        inputs = [a.arg for a in (*given.posonlyargs, *given.args, *given.kwonlyargs)]
-        bare = ast.Module([node], [])
+        all_inputs = (*given.posonlyargs, *given.args, *given.kwonlyargs)
+        inputs = [a.arg for a in all_inputs]
+        inputs += [a.arg for a in (given.vararg, given.kwarg) if a]
+        for a in all_inputs:
+            self._owned(a.arg, a.annotation)
+        short = copy.copy(node)
+        if ast.get_docstring(node, clean=False) is not None:
+            short.body = node.body[1:] or [ast.Pass()]
+        bare = ast.Module([short], [])
         function = Function(
             node.name, self.file.path, node.lineno, ast.unparse(bare), tuple(inputs)
         )
         function.again = tuple(self._repeats(node))
         function.tool = self._tool(node)
         function.hints = self._hints(node)
+        function.saved = any(_last(each) == "task" for each in node.decorator_list) and bool(
+            {"langgraph"} & self.uses
+        )
         before = (self.function, self.again, self.arms, self.owner, self.case)
         self.function, self.again, self.arms, self.owner, self.case = function, (), (), None, ""
         for line in node.body:
@@ -160,8 +296,11 @@ class _Reader(ast.NodeVisitor):
         for decorator in node.decorator_list:
             name = _name(decorator)
             last = name.rsplit(".", 1)[-1]
-            if RETRIES.match(last) and leaves_doubt(ast.unparse(decorator)):
-                yield Again(f"@{name}", decorator.lineno, "decorator")
+            sure = repeats(ast.unparse(decorator)) if RETRIES.match(last) else False
+            if sure is not False:
+                yield Again(f"@{name}", decorator.lineno, "decorator", sure is True)
+            elif name in self.retries:
+                yield self.retries[name]
             elif (
                 isinstance(decorator, ast.Call)
                 and last in ("task", "entrypoint")
@@ -213,12 +352,19 @@ class _Reader(ast.NodeVisitor):
     def visit_For(self, node: ast.For | ast.AsyncFor) -> None:
         name = _last(node.iter) if isinstance(node.iter, ast.Call) else ""
         if name in ("Retrying", "AsyncRetrying", "retry_context"):
-            if leaves_doubt(ast.unparse(node.iter)):
-                self._within((Again(f"{name} from its library", node.lineno, "loop"),), node.body)
+            sure = repeats(ast.unparse(node.iter))
+            if sure is not False:
+                again = Again(
+                    f"{name} from its library",
+                    node.lineno,
+                    "loop",
+                    sure is True,
+                    frozenset(_names(node.target)),
+                )
+                self._within((again,), node.body)
                 return
         elif name in ("range", "count"):
-            counter = {part.id for part in ast.walk(node.target) if isinstance(part, ast.Name)}
-            self._loop(node, node.body, counter)
+            self._loop(node, node.body, _names(node.target))
             return
         self.generic_visit(node)
 
@@ -237,29 +383,34 @@ class _Reader(ast.NodeVisitor):
 
     def _loop(self, node: ast.stmt, body: list[ast.stmt], counter: set[str]) -> None:
         """A loop tries again if it ends when a call worked, and goes on when it didn't."""
-        for part in _inside(body):
+        until = _names(node.test) if isinstance(node, ast.While) else set()
+        inside = list(_in_loop(body))
+        counted = {_name(n.target) for n in inside if isinstance(n, ast.AugAssign)}
+        for part in inside:
             if not isinstance(part, ast.Try):
                 continue
-            done = [*part.body, *part.orelse]
-            ends = any(isinstance(inner, ast.Return | ast.Break) for inner in _inside(done))
+            after = body[body.index(part) + 1 :] if part in body else []
+            if not _ends(part, after, until):
+                continue
+            stops = any(isinstance(line, ast.Return | ast.Raise | ast.Break) for line in after)
             goes_on = any(
-                not (handler.body and isinstance(handler.body[-1], ast.Raise | ast.Return))
-                and not isinstance(handler.body[-1], ast.Break)
+                not isinstance(handler.body[-1], ast.Raise | ast.Return | ast.Break)
+                and (isinstance(handler.body[-1], ast.Continue) or not stops)
                 and leaves_doubt(ast.unparse(handler.type) if handler.type else "")
                 and not is_picky(ast.unparse(handler))
                 for handler in part.handlers
             )
-            used = {n.id for n in _inside(part.body) if isinstance(n, ast.Name)}
-            if ends and goes_on and not (used & counter - _logged(part.body)):
-                self.repeating[id(part)] = node.lineno
+            others = _other_each_time(inside, counter)
+            if goes_on and not _used(part.body) & others:
+                every = frozenset(counter | counted)
+                self.repeating[id(part)] = Again("This loop", node.lineno, "loop", True, every)
         self.generic_visit(node)
 
     def visit_Try(self, node: ast.Try) -> None:
         for handler in node.handlers:
             self._read_handler(node, handler)
-        line = self.repeating.get(id(node), 0)
-        again = (Again("This loop", line, "loop"),) if line else ()
-        self._arm(node, "body", again, node.body, leaves=False)
+        again = self.repeating.get(id(node))
+        self._arm(node, "body", (again,) if again else (), node.body, leaves=False)
         for number, handler in enumerate(node.handlers):
             self._arm(node, f"handler {number}", (), handler.body, leaves=_leaves(handler.body))
         for part in (*node.orelse, *node.finalbody):
@@ -317,11 +468,52 @@ class _Reader(ast.NodeVisitor):
             self._made(node.target, node.value)
         self.generic_visit(node)
 
+    def visit_Return(self, node: ast.Return) -> None:
+        if node.value:
+            self.function.returns.append(ast.unparse(node.value))
+        self.generic_visit(node)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        self._made(node.target, node.value)
+        self.generic_visit(node)
+
     def _made(self, target: ast.expr, value: ast.expr) -> None:
-        if isinstance(target, ast.Subscript):
-            target = target.value  # Such as headers["Idempotency-Key"] = key.
-        if name := _last(target):
-            self.function.made.append((name, value.lineno, ast.unparse(value)))
+        source = ast.unparse(value)
+        if isinstance(target, ast.Subscript):  # Such as headers["Idempotency-Key"] = key.
+            name = _last(target.value)
+            if isinstance(target.slice, ast.Constant):
+                _put(self._held(name), str(target.slice.value), value)
+        elif name := _last(target):
+            inside = _object(value)
+            if inside:
+                self._held(name).add(inside)
+            elif isinstance(target, ast.Name | ast.Attribute):
+                self._held(name).parts.append(Part("", source))
+            if isinstance(value, ast.Call):
+                self._owned(name, value.func)
+                if RETRIES.match(_last(value)) and repeats(source) is not False:
+                    sure = repeats(source) is True
+                    self.retries[name] = Again(f"@{name}", value.lineno, "decorator", sure)
+            if name.lower().endswith("tools"):
+                self._mark_tools(value)
+        if name:
+            self.function.made.append((name, value.lineno, source))
+
+    def _held(self, name: str) -> Given:
+        return self.function.objects.setdefault(name, Given())
+
+    def _owned(self, name: str, maker: ast.expr | None) -> None:
+        """Remember what a name belongs to, such as client = StripeClient(key)."""
+        made = _name(maker) if maker else ""
+        last = made.rsplit(".", 1)[-1]
+        if not last[:1].isupper():
+            return
+        if owner := self.file.owners.get(made.split(".")[0]):
+            self.file.owners[name] = owner
+        elif last in ("StripeClient", "Stripe"):
+            self.file.owners[name] = "stripe"
+        else:
+            self.file.owners[name] = "ours"
 
     def visit_Dict(self, node: ast.Dict) -> None:
         """A tool that is only described, with its function somewhere else."""
@@ -342,6 +534,9 @@ class _Reader(ast.NodeVisitor):
                     self.file.path, node.lineno, _text(said), ast.unparse(where), ast.unparse(node)
                 )
             )
+        for key, value in parts.items():
+            if isinstance(value, ast.Name | ast.Attribute):
+                self.file.runs[key] = _last(value)
         if "description" in parts:
             for key in RUNS & parts.keys():
                 if isinstance(parts[key], ast.Name | ast.Attribute):
@@ -356,9 +551,21 @@ class _Reader(ast.NodeVisitor):
         self._mark(node, last)
         self.function.calls.append(
             Call(
-                name, node.lineno, ast.unparse(node), first, named, self.again, self.arms, self.case
+                name,
+                node.lineno,
+                ast.unparse(node),
+                first,
+                named,
+                _inputs(node),
+                self.again,
+                self.arms,
+                self.case,
             )
         )
+        if last == "update" and isinstance(node.func, ast.Attribute):
+            held = _last(node.func.value)  # Such as inputs.update(amount=5).
+            if held in self.function.objects:
+                self.function.objects[held].add(_inputs(node))
         for run in node.args[:2] if last in RUNS_IT else ():
             if other := _name(run):  # Such as to_thread(stripe.Refund.create, amount=5).
                 self.function.calls.append(
@@ -368,27 +575,33 @@ class _Reader(ast.NodeVisitor):
                         ast.unparse(node),
                         "",
                         named,
+                        _inputs(node),
                         self.again,
                         self.arms,
                         self.case,
                     )
                 )
-        wraps = RETRIES.match(last) and leaves_doubt(ast.unparse(node))
+        sure = repeats(ast.unparse(node)) if RETRIES.match(last) else False
         before = self.again
-        if wraps:
-            self.again = (*before, Again(f"{name}()", node.lineno, "wrapper"))
+        if sure is not False:
+            self.again = (*before, Again(f"{name}()", node.lineno, "wrapper", sure is True))
             for given in node.args:
                 if isinstance(given, ast.Name | ast.Attribute):
                     self.file.marked.append(Marked(_last(given), self.again[-1]))
         self.generic_visit(node)
         self.again = before
 
-    def _mark(self, node: ast.Call, last: str) -> None:
-        tools = _keyword(node, "tools")
+    def _mark_tools(self, tools: ast.expr | None) -> None:
         if isinstance(tools, ast.List | ast.Tuple):
             for item in tools.elts:
                 if isinstance(item, ast.Name | ast.Attribute):
                     self.file.marked.append(Marked(_last(item)))
+
+    def _mark(self, node: ast.Call, last: str) -> None:
+        self._mark_tools(_keyword(node, "tools"))
+        if last in AGENTS:
+            for given in node.args[:2]:
+                self._mark_tools(given)
         if last in WRAPS_A_TOOL:
             for run in (*node.args[:1], _keyword(node, "func", "coroutine", "fn")):
                 if isinstance(run, ast.Name | ast.Attribute):
@@ -399,6 +612,79 @@ class _Reader(ast.NodeVisitor):
             for item in node.args[:2]:
                 if isinstance(item, ast.Name | ast.Attribute):
                     self.file.marked.append(Marked(_last(item), again))
+
+
+def _ends(part: ast.Try, after: list[ast.stmt], until: set[str]) -> bool:
+    """Whether the loop is over when the call in this "try" worked."""
+    done = [*part.body, *part.orelse]
+    calls = [
+        node.lineno
+        for node in _inside(done)
+        if isinstance(node, ast.Call) and _last(node) not in LOGS | TAKES
+    ]
+    if not calls:
+        return False
+    first = min(calls)
+    for node in _inside(done):
+        if isinstance(node, ast.Return) and node.lineno >= first:
+            return True
+        if (
+            isinstance(node, ast.Assign)
+            and node.lineno >= first
+            and until & {_name(target) for target in node.targets}
+        ):
+            return True  # Such as done = True, in "while not done".
+    if any(isinstance(node, ast.Break) and node.lineno >= first for node in _in_loop(done)):
+        return True
+    return any(isinstance(node, ast.Return | ast.Break) for node in _in_loop(after))
+
+
+def _other_each_time(inside: list[ast.AST], counter: set[str]) -> set[str]:
+    """Names that mean something else in each round, such as job = queue.get()."""
+    found = set(counter)
+    made = [node for node in inside if isinstance(node, ast.Assign | ast.NamedExpr)]
+    for node in sorted(made, key=lambda node: node.lineno):
+        takes = any(
+            isinstance(part, ast.Call)
+            and (_last(part) in TAKES or (_last(part) == "get" and not part.args))
+            for part in ast.walk(node.value)
+        )
+        if takes or _names(node.value) & found:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            found |= {
+                name
+                for target in targets
+                if not KEYED.search(_name(target))
+                for name in _names(target)
+            }
+    return found
+
+
+def _used(body: list[ast.stmt]) -> set[str]:
+    """Names that go into calls. Not those that are only in a key or in a message."""
+    found: set[str] = set()
+    waiting: list[ast.AST] = list(body)
+    while waiting:
+        node = waiting.pop()
+        if isinstance(node, Anything | ast.ClassDef | ast.Lambda):
+            continue
+        if isinstance(node, ast.Call) and _last(node) in LOGS:
+            continue
+        if isinstance(node, ast.keyword) and node.arg and KEYED.search(node.arg):
+            continue
+        if isinstance(node, ast.Assign) and any(
+            re.search(r"key|token", _last(target), re.IGNORECASE) for target in node.targets
+        ):
+            continue
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values, strict=True):
+                if not (isinstance(key, ast.Constant) and KEYED.search(str(key.value))):
+                    waiting.append(value)
+            continue
+        if isinstance(node, ast.Name):
+            found.add(node.id)
+        waiting.extend(ast.iter_child_nodes(node))
+    return found
 
 
 def _given_name(decorator: ast.expr) -> str:
@@ -423,19 +709,4 @@ def _compared(test: ast.expr) -> str:
 
 def _is_on(policy: ast.expr) -> bool:
     source = ast.unparse(policy)
-    return source != "None" and "max_attempts=1)" not in source and leaves_doubt(source)
-
-
-def _logged(body: list[ast.stmt]) -> set[str]:
-    """Names that only appear in messages, such as "attempt 2 of 3"."""
-    shown: set[str] = set()
-    elsewhere: set[str] = set()
-    for node in _inside(body):
-        if isinstance(node, ast.Call) and _last(node) in (
-            "print", "debug", "info", "warning", "error", "exception", "log", "sleep",
-        ):  # fmt: skip
-            shown |= {part.id for part in ast.walk(node) if isinstance(part, ast.Name)}
-        elif isinstance(node, ast.Call):
-            for part in (*node.args, *(word.value for word in node.keywords)):
-                elsewhere |= {n.id for n in ast.walk(part) if isinstance(n, ast.Name)}
-    return shown - elsewhere
+    return source != "None" and repeats(source) is not False

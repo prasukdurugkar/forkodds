@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import fields, replace
 from difflib import get_close_matches
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 
 from forkodds import ci
 from forkodds.agent import BudgetReached, ModelFailed
@@ -20,6 +20,7 @@ from forkodds.failures import FOLDER as FAILURES
 from forkodds.failures import SavedFailure, check_again, load_failures, save_failures
 from forkodds.files import load_world
 from forkodds.learn import Lessons
+from forkodds.lifeline import hold_on
 from forkodds.models import CLAUDE_KEY, PRETEND, CannotConnect
 from forkodds.myagent import READY_AGENTS, make_example
 from forkodds.project import (
@@ -34,10 +35,10 @@ from forkodds.project import (
     under_stress,
 )
 from forkodds.report import ALSO_CHANGED, headline, summary, verdict, what_went_wrong, write
-from forkodds.settings import read_odds, read_toml
+from forkodds.settings import read_odds, read_toml, read_words
 from forkodds.study import Progress, Report, study
 from forkodds.versions import Comparison, compare
-from forkodds.words import a_or_an, money
+from forkodds.words import a_or_an, money, several
 from forkodds.world import World, WorldError, describe
 from forkodds.worlds import COMPANIES, READY_MADE
 from forkodds.worlds.payments import PaymentCompany
@@ -55,6 +56,7 @@ def main() -> None:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")  # Windows may default to one without "₹".
     arguments = _parser().parse_args()
+    hold_on()
     try:
         sys.exit(arguments.run(arguments))
     except (CannotConnect, WorldError, UsageError) as problem:
@@ -83,7 +85,17 @@ class UsageError(Exception):
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         self.print_usage(sys.stderr)
-        self.exit(MISTAKE, f"{message}\n")
+        self.exit(MISTAKE, f"{message}{self._meant(message)}\n")
+
+    def _meant(self, message: str) -> str:
+        """Suggest an option for one that is misspelled."""
+        _, found, given = message.partition("unrecognized arguments: ")
+        if not found or not self._subparsers:
+            return ""
+        commands = dict(cast(Any, self._subparsers._group_actions[0].choices))
+        command = next((commands[word] for word in sys.argv[1:] if word in commands), self)
+        meant = get_close_matches(given.split()[0].split("=")[0], command._option_string_actions, 1)
+        return f". Did you mean {meant[0]}?" if meant else ""
 
 
 class _Version(argparse.Action):
@@ -144,7 +156,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     test.add_argument("--instructions", type=Path, help="a text file to use as instructions")
     test.add_argument("--runs", type=int, help="ordinary runs (100)")
-    test.add_argument("--forks", type=int, help="forked runs in each stage (100)")
+    test.add_argument("--forks", type=_forks, help="forked runs in each stage: at least 10 (100)")
     test.add_argument(
         "--repeats", type=int, help="forked estimates: at least 5 (10), or 0 for none"
     )
@@ -156,8 +168,8 @@ def _parser() -> argparse.ArgumentParser:
         "failed and 2 for not proven",
     )
     test.add_argument("--seed", type=int)
-    test.add_argument("--runs-a-day", type=int, help="how often your agent runs (100)")
-    test.add_argument("--failure-runs", type=int, help="runs for each saved failure (10)")
+    test.add_argument("--runs-a-day", type=_count, help="how often your agent runs (100)")
+    test.add_argument("--failure-runs", type=_count, help="runs for each saved failure (10)")
     test.add_argument("--report", type=Path, help="where to save the page (reports folder)")
     test.add_argument("--junit", type=Path, help="also write results for a build system")
     test.add_argument("--markdown", type=Path, help="also write a summary for a pull request")
@@ -261,6 +273,18 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _count(text: str) -> int:
+    if not text.isdecimal() or not int(text):
+        raise argparse.ArgumentTypeError("must be a whole number of at least 1")
+    return int(text)
+
+
+def _forks(text: str) -> int:
+    if not text.isdecimal() or int(text) < 10:
+        raise argparse.ArgumentTypeError("must be a whole number of at least 10")
+    return int(text)
+
+
 def _odds(text: str) -> float:
     try:
         return read_odds(text)
@@ -294,13 +318,19 @@ def _scan(arguments: argparse.Namespace) -> int:
     result = scan(arguments.place)
     if not result.read and not result.unread:
         raise UsageError(f"I found no Python or JavaScript code in {arguments.place.resolve()}.")
-    if arguments.sarif:
-        arguments.sarif.parent.mkdir(parents=True, exist_ok=True)
-        arguments.sarif.write_text(show.as_sarif(result), encoding="utf-8")
-    if arguments.markdown:
-        arguments.markdown.parent.mkdir(parents=True, exist_ok=True)
-        with arguments.markdown.open("a", encoding="utf-8") as file:
-            file.write(show.as_markdown(result))
+    if not result.understood:
+        names = ", ".join((*result.unread, *result.partly)[:3])
+        raise UsageError(f"I couldn't understand any of the code. I tried {names}.")
+    try:
+        if arguments.sarif:
+            arguments.sarif.parent.mkdir(parents=True, exist_ok=True)
+            arguments.sarif.write_text(show.as_sarif(result), encoding="utf-8")
+        if arguments.markdown:
+            arguments.markdown.parent.mkdir(parents=True, exist_ok=True)
+            with arguments.markdown.open("a", encoding="utf-8") as file:
+                file.write(show.as_markdown(result))
+    except OSError as error:
+        raise UsageError(f"I couldn't write the result: {error}") from error
     if arguments.json:
         print(json.dumps(show.as_data(result), indent=2, ensure_ascii=False))
     else:
@@ -331,9 +361,11 @@ def _init(arguments: argparse.Namespace) -> int:
 
 
 def _init_example(name: str) -> int:
+    before = set(Path().iterdir())
     folder = make_example(Path(), name, settings=True)
     notes = (folder / SETTINGS).read_text(encoding="utf-8").splitlines()[:3]
-    print(f"Created {folder}.\n")
+    made = f"{folder} was already there. Nothing was changed."
+    print(f"{made if folder in before else f'Created {folder}.'}\n")
     print("\n".join(line.removeprefix("# ") for line in notes))
     print(f"\nFirst go to its folder: cd {folder}")
     return 0
@@ -426,8 +458,8 @@ def _learn(arguments: argparse.Namespace) -> int:
     refused = sum(record.refused for record in lessons.tools.values())
     if refused:
         print(
-            f"\n{refused:,} calls were refused, such as for a wrong id. They don't count as "
-            "failures, because the pretend system refuses such calls by itself."
+            f"\n{several(refused, 'call')} refused, such as for a wrong id. That doesn't count as "
+            "a failure, because the pretend system refuses such calls by itself."
         )
     unseen = sorted(known - set(lessons.tools)) if known is not None else []
     if unseen:
@@ -500,7 +532,7 @@ def _instructions(arguments: argparse.Namespace) -> str | None:
         raise UsageError("The pretend AI follows fixed rules. It can't read instructions.")
     if not arguments.instructions.is_file():
         raise UsageError(f"There is no file {arguments.instructions}.")
-    return str(arguments.instructions.read_text(encoding="utf-8"))
+    return read_words(arguments.instructions)
 
 
 def _test(arguments: argparse.Namespace) -> int:
@@ -513,10 +545,15 @@ def _test(arguments: argparse.Namespace) -> int:
             "The pretend AI only knows some ready-made jobs, such as: "
             "forkodds test refunds --ai pretend"
         )
+    # All of this now, and not after an hour of testing.
+    page = _page(arguments.report)
+    for wanted in (page, page.with_suffix(".json"), arguments.junit, arguments.markdown):
+        if wanted:
+            _try_to_write(wanted)
     if arguments.send:
         from forkodds.team.client import check_access
 
-        check_access(project)  # Now, and not after an hour of testing.
+        check_access(project)
     before, not_compared = None, ""
     if arguments.compare_with:
         before, not_compared = _find_before(arguments.compare_with, project)
@@ -567,9 +604,10 @@ def _test(arguments: argparse.Namespace) -> int:
             "Set FORKODDS_BRANCH."
         )
     print(file=sys.stderr)
+    page = _page(arguments.report, report)
+    report.save(page.with_suffix(".json"))
     comparison = compare(before, report.as_dict()) if before else None
-
-    page = _save_report(report, arguments.report, comparison)
+    write(report, page, comparison)
     link = ""
     if arguments.send:
         from forkodds.team.client import send
@@ -602,15 +640,27 @@ def _saved_failures(world: str | None, title: str) -> tuple[list[SavedFailure], 
     return ours, [failure for failure in found if failure.world != title]
 
 
-def _save_report(report: Report, wanted: Path | None, comparison: Comparison | None) -> Path:
-    stem = re.sub(r"\W+", "-", f"{report.world}-{report.model}").strip("-").lower()
-    default = Path("forkodds-reports") / f"{stem}-{time.strftime('%Y%m%d-%H%M%S')}.html"
-    page = wanted or default
-    if page.suffix.lower() not in (".html", ".htm"):
-        page = page.with_suffix(".html") if page.suffix == ".json" else Path(f"{page}.html")
-    write(report, page, comparison)
-    report.save(page.with_suffix(".json"))
-    return page
+def _page(wanted: Path | None, report: Report | None = None) -> Path:
+    """Where the report goes. Without a wish, its name comes from the finished report."""
+    if wanted is None:
+        name = f"{report.world}-{report.model}" if report else "report"
+        stem = re.sub(r"\W+", "-", name).strip("-").lower()
+        return Path("forkodds-reports") / f"{stem}-{time.strftime('%Y%m%d-%H%M%S')}.html"
+    if wanted.suffix.lower() in (".html", ".htm"):
+        return wanted
+    return wanted.with_suffix(".html") if wanted.suffix == ".json" else Path(f"{wanted}.html")
+
+
+def _try_to_write(file: Path) -> None:
+    new = not file.exists()
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with file.open("ab"):
+            pass
+        if new:
+            file.unlink()
+    except (OSError, ValueError) as problem:
+        raise UsageError(f"I can't write {file}: {problem}") from None
 
 
 def _print_result(report: Report, comparison: Comparison | None) -> None:
@@ -657,9 +707,11 @@ def _read_report(path: Path) -> dict[str, Any]:
         raise UsageError(f"There is no report at {path}.") from None
     except ValueError:
         raise UsageError(f"{path} is not a report. Use the .json file next to it.") from None
-    if not isinstance(found, dict) or "odds" not in found:
-        raise UsageError(f"{path} is not a ForkOdds report.")
-    return found
+    try:
+        Report.from_dict(found)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise UsageError(f"{path} is not a complete ForkOdds report.") from None
+    return dict(found)
 
 
 def _show_progress(progress: Progress) -> None:

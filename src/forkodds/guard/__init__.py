@@ -215,8 +215,14 @@ class Guard:
         elif amount > rules.ask_above:
             reasons.append(f"It is more than {rules.show(rules.ask_above)}.")
         before = max(payment.back, sum(e.amount for e in entries if e.state == "done"))
-        if company.renews and (same := self._for_claim(asked, payment, entries)):
-            reasons.append(f"{show(same, currency)} was already paid for {asked.claim}.")
+        by_claim = company.renews or not rules.once
+        if by_claim and (same := self._for_claim(asked, payment, entries)):
+            went = "paid" if company.renews else "refunded"
+            reasons.append(f"{show(same, currency)} was already {went} for {asked.claim}.")
+        elif by_claim and any(
+            e.state in ("waiting", "unclear") and _one_claim(e.claim, asked.claim) for e in entries
+        ):
+            reasons.append(f"Another {company.thing} for {asked.claim} is waiting for a person.")
         elif rules.once and before and company.renews:
             days = f"{rules.again_after_days:g} day{'s' * (rules.again_after_days != 1)}"
             reasons.append(f"This person already got {show(before, currency)} in the last {days}.")
@@ -247,8 +253,10 @@ class Guard:
         """How much went out for the same claim, such as an invoice, whatever the amount."""
         if not asked.claim:
             return 0
-        ours = sum(e.amount for e in entries if e.state in MOVED and e.claim == asked.claim)
-        theirs = (r for r in payment.refunds if self.company.claim_of(r) == asked.claim)
+        ours = sum(
+            e.amount for e in entries if e.state in MOVED and _one_claim(e.claim, asked.claim)
+        )
+        theirs = (r for r in payment.refunds if _one_claim(self.company.claim_of(r), asked.claim))
         return max(ours, sum(int(r.get("amount") or 0) for r in theirs))
 
     def _maybe_the_same(
@@ -261,7 +269,9 @@ class Guard:
         claims = [e.claim for e in known if e.amount == amount] + [
             self.company.claim_of(r) for r in elsewhere if int(r.get("amount") or 0) == amount
         ]
-        return any(not (claim and asked.claim and claim != asked.claim) for claim in claims)
+        return any(
+            not claim or not asked.claim or _one_claim(claim, asked.claim) for claim in claims
+        )
 
     # Finding out what happened.
 
@@ -347,8 +357,9 @@ class Guard:
             if not isinstance(answer.body, Mapping) or "id" not in answer.body:
                 return "unknown"
             return "done" if self.company.moved(answer.body) else "refused"
-        if answer.status == 409:
-            return "unknown"  # The first request with this key is still being worked on.
+        if answer.status == 409 or "idempotency" in str(answer.body).lower():
+            # The first request with this key is still being worked on, or was another one.
+            return "unknown"
         return "later" if answer.status == 429 else "refused"
 
     def _seen(self, entry: Entry) -> tuple[Outcome, Answer] | None:
@@ -622,6 +633,15 @@ class Guard:
             503,
         )
 
+    def broken(self) -> Answer:
+        """The guard's own records can't be read or written. Then it sends nothing new."""
+        return self._say(
+            "The guard can't use its own records right now, so it holds everything. Don't try "
+            "another way. Asking again later is safe: it can't pay twice.",
+            "no_records",
+            503,
+        )
+
     def _lost(self) -> Answer:
         """For watching, where nobody finds out for the agent what happened."""
         answer = self._say(
@@ -650,7 +670,7 @@ class Guard:
     def _counts(self, at: float, claim: str, asked: Asked) -> bool:
         """Whether this could be a repeat of one from then. Next week's pay is no repeat of this
         week's, but a second payout for the same invoice always looks wrong."""
-        if not self.company.renews or (claim and claim == asked.claim):
+        if not self.company.renews or _one_claim(claim, asked.claim):
             return True
         return at > self._now() - self.rules.again_after_days * DAY
 
@@ -701,6 +721,11 @@ def _numbers(refunds: Iterable[Mapping[str, object]]) -> list[str]:
     return [str(refund.get("id")) for refund in refunds]
 
 
+def _one_claim(one: str, other: str) -> bool:
+    """Whether a person would read both as the same claim. Then only a person can say no."""
+    return bool(one) and one.casefold() == other.casefold()
+
+
 def _same(entry: Entry, asked: Asked, payment: Payment) -> bool:
     if asked.claim and entry.claim != asked.claim:
         return False  # If the first one had no claim, a person has to tell them apart.
@@ -722,4 +747,8 @@ def _repeated(
         if e.state in (*MOVED, "waiting", "denied")
         and (e.open or not certain or not e.watched or e.state == "done")
     ]
-    return next((e for e in reversed(asked_before) if _same(e, asked, payment)), None)
+    same = [e for e in asked_before if _same(e, asked, payment)]
+    # One that went out tells more than one that a person has to look at.
+    return max(
+        same, key=lambda e: (e.claim == asked.claim, e.state in MOVED, e.number), default=None
+    )

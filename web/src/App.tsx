@@ -168,6 +168,8 @@ function Attempts({ tests, onReuse }: { tests: Test[]; onReuse: (rules: Rules) =
 
 function Method({ test, onChoose }: { test: Test; onChoose: (day: Day) => void }) {
   const { odds, segments } = test.forked!;
+  const lost = segments.filter((segment) => segment.outcome === "lost");
+  const [shown, setShown] = useState(0);
   return (
     <section className="method">
       <h2>How it finds what ordinary testing misses</h2>
@@ -190,6 +192,17 @@ function Method({ test, onChoose }: { test: Test; onChoose: (day: Day) => void }
         A small sample of your robot's copied days. Height is the money lost, plus half of what
         paying again would lose. Click a line to see that day.
       </p>
+      {lost.length > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            onChoose(lost[shown % lost.length]!.end);
+            setShown(shown + 1);
+          }}
+        >
+          Show a day that reached ₹10,000
+        </button>
+      )}
     </section>
   );
 }

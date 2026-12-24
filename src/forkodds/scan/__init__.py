@@ -3,6 +3,7 @@
 Nothing is started, nothing is installed, and nothing leaves the computer.
 """
 
+import codecs
 import os
 import re
 from collections.abc import Iterator
@@ -18,6 +19,8 @@ from forkodds.world import WorldError
 __all__ = ["RULES", "Finding", "Scan", "Tool", "scan"]
 
 PYTHON = {".py"}
+OTHERS = {".ipynb", ".vue", ".svelte", ".astro"}
+"""Files with code inside that we can't read yet. We say so."""
 JAVASCRIPT = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}
 SKIPPED = {
     "node_modules", "site-packages", "dist", "build", "out", "vendor", "third_party", "coverage",
@@ -41,6 +44,13 @@ class Scan:
     """Those that ForkOdds has a pretend version of, so that a test can show the rest."""
     allowed: int
     """How many findings somebody marked as fine."""
+    partly: tuple[str, ...] = ()
+    """Files of which we understood only a part."""
+
+    @property
+    def understood(self) -> bool:
+        """Without it, "nothing to fix" would only mean that we read nothing."""
+        return self.read > len(self.partly) or bool(self.findings)
 
     @property
     def to_fix(self) -> list[Finding]:
@@ -55,23 +65,37 @@ def scan(place: Path) -> Scan:
     if not place.exists():
         raise WorldError(f"There is no folder or file {place}.")
     root = place if place.is_dir() else place.parent
+    if place.is_file() and place.suffix.lower() not in PYTHON | JAVASCRIPT:
+        raise WorldError(f"{place.name} is no Python or JavaScript file, so I can't read it.")
     here = Path.cwd()
-    if root.resolve().is_relative_to(here):
-        place = place.resolve()
+    whole = Path(os.path.abspath(root))  # Not resolve(), which would leave a linked folder.
+    if whole.is_relative_to(here):
+        place = Path(os.path.abspath(place))
         root = here  # So that a click on a name in the terminal opens the file.
     files, unread = [], []
     for path in _code_in(place):
         name = path.relative_to(root).as_posix()
+        if path.suffix.lower() in OTHERS:
+            unread.append(name)
+            continue
         try:
             if path.stat().st_size > MOST_BYTES:
                 unread.append(name)
                 continue
-            text = path.read_text(encoding="utf-8-sig", errors="replace")
-            read = read_python if path.suffix in PYTHON else read_javascript
+            text = _text(path.read_bytes())
+            read = read_python if path.suffix.lower() in PYTHON else read_javascript
             files.append(read(name, text))
-        except (OSError, SyntaxError, ValueError, RecursionError):
+        except (OSError, SyntaxError, ValueError, RecursionError, MemoryError):
             unread.append(name)
     return judge(files, unread)
+
+
+def _text(data: bytes) -> str:
+    wide = data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+    text = data.decode("utf-16" if wide else "utf-8-sig", errors="replace")
+    if "\0" in text:
+        raise ValueError("This is no text.")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def judge(files: list[File], unread: list[str]) -> Scan:
@@ -80,7 +104,7 @@ def judge(files: list[File], unread: list[str]) -> Scan:
     allowed = set()
     for finding in check(project):
         place = (finding.rule, finding.file, finding.line)
-        if project.by_path[finding.file].allowed(finding.line):
+        if finding.line in project.by_path[finding.file].fine:
             allowed.add(place)
         elif place not in found or (finding.level, found[place].level) == ("fix", "look"):
             found[place] = finding
@@ -95,6 +119,7 @@ def judge(files: list[File], unread: list[str]) -> Scan:
         tuple(tools),
         frozenset(uses & {"stripe", "razorpay"}),
         len(allowed),
+        tuple(file.path for file in files if file.broken),
     )
 
 
@@ -103,7 +128,13 @@ def _code_in(place: Path) -> Iterator[Path]:
     if place.is_file():
         yield place
         return
+    seen = set()
     for folder, inside, names in os.walk(place):
+        real = os.path.realpath(folder)
+        if real in seen:  # A link that leads back.
+            inside.clear()
+            continue
+        seen.add(real)
         here = Path(folder)
         inside[:] = sorted(
             name
@@ -114,6 +145,6 @@ def _code_in(place: Path) -> Iterator[Path]:
         )
         for name in sorted(names):
             path = here / name
-            known = path.suffix in PYTHON | JAVASCRIPT and not TEST_FILE.search(name)
-            if known and not path.is_symlink():
+            known = path.suffix.lower() in PYTHON | JAVASCRIPT | OTHERS
+            if known and not TEST_FILE.search(name) and not path.is_symlink():
                 yield path

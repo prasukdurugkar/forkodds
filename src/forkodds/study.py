@@ -40,6 +40,7 @@ from forkodds.estimators import (
 from forkodds.failures import Recheck
 from forkodds.randomness import RandomSource, derive_seed
 from forkodds.statistics import Interval, proportion_interval, skewed_interval
+from forkodds.words import sentence
 from forkodds.world import CannotFork
 
 A = TypeVar("A")
@@ -501,7 +502,7 @@ class _Study:
             often = next(iter(report.problems))
             report.remarks.append(
                 f"{report.undone} of {report.runs} ordinary runs left work undone. Most often, in "
-                f"{report.problems[often]}: {often} With more than "
+                f"{report.problems[often]}: {sentence(often)} With more than "
                 f"{self.plan.most_undone:.0%} of runs like this, a test can't pass. If it's normal "
                 "for your agent, raise most_undone."
             )
@@ -644,14 +645,16 @@ class _Study:
                 else "No fork ended in a disaster either. The odds may be far lower."
             )
             return
-        if report.range.low > estimate.interval.high:
+        if apart := report.range.low > estimate.interval.high:
             report.remarks.append(
                 "Ordinary runs ended in disaster more often than the forks suggest. Either they "
                 "were unlucky, or there is a way to fail that the forks missed because at_risk "
                 "doesn't see it coming. The range covers both. More ordinary runs would settle it."
             )
             report.range = Interval(estimate.interval.low, report.range.high)
-            return
+            if report.disasters > 1:
+                return
+            # A single one is most often bad luck, and would be a hundred times too high.
         report.odds = estimate.probability
         report.source = "forked"
         if report.odds < CHECKED_ODDS:
@@ -660,6 +663,8 @@ class _Study:
                 "checked on against exact answers. Take this as a rough size. It also depends "
                 "heavily on the failure rates in your settings."
             )
+        if apart:
+            return
         if report.forked_disasters < ENOUGH_FORKED_DISASTERS:
             # The upper end from ordinary runs is reliable, but usually much higher.
             low, high = estimate.interval.low, estimate.interval.high

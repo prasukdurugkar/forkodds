@@ -1,20 +1,27 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 /** Something to paste into a terminal or a file. */
 export function Command({ children }: { children: string }) {
-  const [copied, setCopied] = useState(false);
+  const [says, setSays] = useState("Copy");
+  const text = useRef<HTMLElement>(null);
   const copy = async () => {
-    await navigator.clipboard.writeText(children);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(children);
+      setSays("Copied");
+    } catch {
+      // Browsers only let a page copy over https or on this computer. So select it for the keyboard.
+      getSelection()?.selectAllChildren(text.current!);
+      setSays("Selected: now copy it with your keyboard");
+    }
+    setTimeout(() => setSays("Copy"), 4000);
   };
   return (
     <div className="command">
       <pre tabIndex={0}>
-        <code>{children}</code>
+        <code ref={text}>{children}</code>
       </pre>
       <button type="button" className="small" onClick={copy}>
-        {copied ? "Copied" : "Copy"}
+        <span aria-live="polite">{says}</span>
       </button>
     </div>
   );

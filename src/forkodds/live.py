@@ -28,7 +28,15 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from forkodds.agent import GUARD, AgentProcess, BudgetReached, ModelFailed, Run, Stopped
+from forkodds.agent import (
+    GUARD,
+    AgentProcess,
+    BudgetReached,
+    ModelFailed,
+    Run,
+    Stopped,
+    in_words,
+)
 from forkodds.gateway import (
     AiRequest,
     Api,
@@ -42,7 +50,8 @@ from forkodds.gateway import (
 )
 from forkodds.guard.rehearsal import Rehearsal
 from forkodds.guard.rules import Rules
-from forkodds.models.pace import Pace, TryAgain, check
+from forkodds.models.pace import Pace, TryAgain, check, no_access
+from forkodds.models.prices import Prices
 from forkodds.randomness import Source
 from forkodds.watch import Arrived, Asked, Watch, calls_in, runs_tools_itself
 from forkodds.words import GUIDES, sentence
@@ -54,6 +63,8 @@ STAND_IN = "forkodds"
 """Given to an agent that has no key of its own, and swapped for the real one on the way out."""
 
 
+MOST_STEPS = 300
+"""How often an agent may use its tools between two questions to its AI. More is an endless loop."""
 RETRY_AFTER = (1.0, 5.0, 30.0)
 """Seconds to wait before an agent that broke down during a replay is started again."""
 OWN_SECRETS = (
@@ -178,15 +189,29 @@ class CommandAgent:
                 lines = errors.read()[-20_000:].decode(errors="replace").strip().splitlines()
             crashed = f"It ended with code {program.returncode}." if program.returncode else ""
             if crashed and lines:
-                crashed = lines[-1]
+                crashed = _last_words(lines)
             if crashed.startswith(("ModuleNotFoundError", "ImportError")):
                 crashed += (
                     f" (It ran with {command[0]}. If your packages are somewhere else, put the "
                     "full path of that Python into start.)"
                 )
+            elif NODE_PACKAGE.search(crashed):
+                crashed += f" (Run npm install in {self._folder.resolve()}.)"
             session.end(crashed)
 
         threading.Thread(target=follow, daemon=True).start()
+
+
+NODE_PACKAGE = re.compile(r"Cannot find (?:package|module) '(?![./\\]|[A-Za-z]:)")
+"""A package that isn't installed, and not a file of the agent's own."""
+NODE_ERROR = re.compile(r"^(?:Uncaught )?\w*(?:Error|Exception)\b.*:")
+
+
+def _last_words(lines: Sequence[str]) -> str:
+    """The line that says why a program crashed. Python puts it last, and Node.js does not."""
+    if lines[-1].startswith("Node.js v"):
+        return next((line for line in reversed(lines) if NODE_ERROR.match(line)), lines[-1])
+    return lines[-1]
 
 
 def find_python(folder: Path | None = None) -> str:
@@ -290,33 +315,6 @@ class Upstream(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class Prices:
-    """US dollars per million tokens."""
-
-    read: float
-    write: float
-    cached: float | None = None
-
-    def of(self, usage: Mapping[str, Any]) -> float:
-        """Understands the token counts of every API. Storing in a cache costs 25% extra."""
-        cached_price = self.read if self.cached is None else self.cached
-        stored = usage.get("cache_creation_input_tokens") or 0
-        if "prompt_tokens" in usage:  # Here the total includes what was cached.
-            cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
-            fresh, written = usage["prompt_tokens"] - cached, usage.get("completion_tokens", 0)
-        elif "input_tokens_details" in usage:  # The same, in the Responses API.
-            cached = (usage["input_tokens_details"] or {}).get("cached_tokens") or 0
-            fresh, written = usage["input_tokens"] - cached, usage.get("output_tokens", 0)
-        else:
-            cached = usage.get("cache_read_input_tokens") or 0
-            fresh, written = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
-        dollars: float = (
-            (fresh + 1.25 * stored) * self.read + cached * cached_price + written * self.write
-        )
-        return dollars / 1e6
-
-
 class HttpUpstream:
     """Sends each request on to the real AI, unchanged except for how the reply is sent."""
 
@@ -343,13 +341,14 @@ class HttpUpstream:
     def send(self, request: AiRequest, seed: int) -> tuple[dict[str, Any], float]:
         body = {k: v for k, v in request.body.items() if k not in ("stream", "stream_options")}
         url = self._urls[request.api] + (f"?{request.query}" if request.query else "")
-        reply = self._post(url, body, _headers(request))
+        key = CLAUDE_KEY if request.api == "anthropic" else SERVER_KEY
+        reply = self._post(url, body, _headers(request), key)
         usage = reply.get("usage") or {}
         if self._prices:
             return reply, self._prices.of(usage)
         return reply, float(sum(v for k, v in usage.items() if k in TOKEN_COUNTS and v))
 
-    def _post(self, url: str, body: Mapping[str, Any], headers: Mapping[str, str]) -> Any:
+    def _post(self, url: str, body: Mapping[str, Any], headers: Mapping[str, str], key: str) -> Any:
         def attempt() -> Any:
             try:
                 response = self._http.post(url, json=body, headers=headers)
@@ -358,7 +357,8 @@ class HttpUpstream:
             if response.is_success:
                 return response.json()
             refused = ConnectionError(
-                f"the AI refused the request ({response.status_code}): {response.text[:300]}"
+                no_access(response.status_code, key, headers)
+                or f"the AI refused the request ({response.status_code}): {response.text[:300]}"
             )
             check(response, refused)
             raise refused
@@ -477,7 +477,7 @@ class LiveProcess(AgentProcess):
 
     def _silent(self, why: str) -> str:
         """What to do about an agent whose AI requests never came."""
-        if "ModuleNotFoundError" in why:
+        if "ModuleNotFoundError" in why or NODE_PACKAGE.search(why):
             return f"{why} Install what is missing, and test again."
         places = "OPENAI_BASE_URL or ANTHROPIC_BASE_URL"
         if isinstance(self._launcher, WebhookAgent):
@@ -558,7 +558,7 @@ class LiveProcess(AgentProcess):
         try:
             reply, cost = self._upstream.send(state.pending, seed)
         except Exception as problem:
-            raise ModelFailed(describe(problem)) from problem
+            raise ModelFailed(in_words(problem)) from problem
         self._pay(cost)
         state.turns += 1
         state.tape += (AiTurn(state.pending.content, reply),)
@@ -600,7 +600,7 @@ class LiveProcess(AgentProcess):
         assert state.session
         world = state.world
         arrived: list[Arrived] = []
-        gone = False
+        gone, steps = False, 0
         earlier = {turn.answer.output for turn in state.tape if isinstance(turn, ToolTurn)}
         while True:
             arrival = self._next(state.session)
@@ -609,6 +609,13 @@ class LiveProcess(AgentProcess):
                 self.watch.turn(asked, arrived, None, earlier, state.stopped or "")
                 break
             request = arrival.request
+            steps += 1
+            if steps > MOST_STEPS and not isinstance(request, AiRequest | End):
+                self._break_off(
+                    state, f"It used its tools {MOST_STEPS} times without asking its AI again."
+                )
+                self.watch.turn(asked, arrived, None, earlier, state.stopped or "")
+                break
             if isinstance(request, AiRequest):
                 self.watch.turn(asked, arrived, request, earlier)
                 state.pending, state.waiting = request, arrival

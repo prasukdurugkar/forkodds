@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -410,3 +411,78 @@ def test_nothing_freezes_while_the_command_waits_for_the_assistant(tmp_path: Pat
     finally:
         late.cancel()
         program.communicate(timeout=20)
+
+
+def test_no_message_ends_the_conversation() -> None:
+    odd: list[Any] = [
+        b"[" * 200_000 + b"\n",
+        {"id": 1, "method": "server/discover", "params": {"_meta": []}},
+        {"id": 2, "method": "\ud83d"},
+        {"id": "\ud83d", "method": "ping"},
+        {"id": 1.5, "method": "tools/call", "params": {"name": []}},
+        {"id": 3, "method": "tools/call", "params": {"name": {}}},
+        {"id": 4, "method": "ping"},
+    ]
+    lines = [
+        m if isinstance(m, bytes) else json.dumps({"jsonrpc": "2.0", **m}).encode() + b"\n"
+        for m in odd
+    ]
+    said = conversation(*lines)
+    assert said[0]["error"]["code"] == -32700
+    assert said[-1] == {"jsonrpc": "2.0", "id": 4, "result": {}}
+    assert len(said) == len(lines)
+
+
+@pytest.mark.parametrize("report", [".", "..", "\ud83d", "a\0b", ""])
+def test_a_report_with_an_odd_name(assistant: Assistant, tmp_path: Path, report: str) -> None:
+    outside = tmp_path.with_suffix(".json")
+    outside.write_text('{"secret": 1}', encoding="utf-8")
+    assert "report" in refused(assistant, "show_report", report=report)
+    outside.unlink()
+
+
+def test_a_folder_with_half_an_emoji(assistant: Assistant) -> None:
+    refused(assistant, "check_project", folder="\ud83d")
+
+
+def test_a_running_test_ends_with_its_assistant(tmp_path: Path) -> None:
+    """Also when the assistant is ended the hard way, without a chance to clean up."""
+    small_job(tmp_path)
+    starter = (
+        "import os, subprocess, sys, time\n"
+        "from forkodds.lifeline import ENDS_WITH_US\n"
+        "code = 'import time; from forkodds.lifeline import hold_on; hold_on(); '\n"
+        "code += 'print(1, flush=True); time.sleep(60)'\n"
+        "test = subprocess.Popen([sys.executable, '-c', code], stdin=subprocess.PIPE,\n"
+        "    stdout=subprocess.PIPE, env={**os.environ, ENDS_WITH_US: '1'})\n"
+        "test.stdout.readline()\n"
+        "print(test.pid, flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    parent = subprocess.Popen(
+        [sys.executable, "-c", starter], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    )
+    assert parent.stdout
+    child = int(parent.stdout.readline())
+    assert alive(child)
+    parent.kill()
+    parent.wait()
+    for _ in range(100):
+        if not alive(child):
+            return
+        time.sleep(0.1)
+    pytest.fail("the test kept running")
+
+
+def alive(pid: int) -> bool:
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        state = Path(f"/proc/{pid}/stat")
+        return not state.exists() or ") Z " not in state.read_text(encoding="utf-8")
+    listed = subprocess.run(
+        ["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, check=False
+    )
+    return str(pid) in listed.stdout

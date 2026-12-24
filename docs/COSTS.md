@@ -8,7 +8,7 @@ Every number on this page was measured by us, and the last column says where it 
 
 | Test | Time | From |
 |---|---|---|
-| `forkodds test refunds --ai pretend` | About 10 seconds | [README](../README.md#try-it-free) |
+| `forkodds test refunds --ai pretend` | 10 to 20 seconds | [README](../README.md#try-it-free) |
 | `forkodds validate`, which checks the method | A few minutes | [README](../README.md#does-it-work-better-than-simpler-methods) |
 
 Use these to learn how it works, and to check your settings. The pretend AI follows fixed rules. It says nothing about your agent.

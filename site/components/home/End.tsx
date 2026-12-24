@@ -15,7 +15,7 @@ export function End() {
           </h2>
           <div>
             <Lines lines={["pip install forkodds", "forkodds test refunds --ai pretend"]} />
-            <p>This test is free, needs no account, and takes about a minute.</p>
+            <p>This test is free, needs no account, and takes 10 to 20 seconds.</p>
             <Link className="button" href="/docs/quickstart/">
               Run a free test
             </Link>

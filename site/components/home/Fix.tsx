@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
+import Link from "next/link";
 import { useState } from "react";
 import { Fork, Rise } from "../Field";
 import styles from "./Fix.module.css";
@@ -30,7 +31,8 @@ export function Fix() {
         </h2>
         <p className="lead">
           We gave three Claude models the same refunds, on days when 1 in 4 refund calls got no answer. Each of the three
-          paid somebody twice.
+          paid somebody twice. Our pretend Razorpay was kinder then than{" "}
+          <Link href="/docs/payments/#what-a-real-razorpay-test-account-did">the real one</Link>, so it is probably worse.
         </p>
 
         <div className={styles.models}>

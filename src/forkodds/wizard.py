@@ -65,7 +65,7 @@ def write_settings(file: Path, tools_file: Path | None) -> str:
         shutil.copyfile(EXAMPLE / "forkodds.toml", file)
         return (
             f"Created {file}, with an example that works: an AI that pays refunds.\n"
-            "Try it with: forkodds test\n\n"
+            f"Try it with: {_test(file)}\n\n"
             "For your own agent, delete these three files and run: "
             "forkodds init --tools your-tools.json"
         )
@@ -83,7 +83,8 @@ def write_settings(file: Path, tools_file: Path | None) -> str:
     return (
         f"Created {file} for {len(tools)} tools. ForkOdds guessed that these can cause harm: "
         f"{', '.join(acts) or 'none'}.\n\n"
-        "Search the file for CHECK, and correct what is wrong. Then run: forkodds test"
+        "Search the file for CHECK, and correct what is wrong. "
+        f"Then run: {_test(file)}"
     )
 
 
@@ -145,8 +146,8 @@ def write_payment_settings(
     file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return (
         f"Created {file}, with a pretend {world.brand}. Nothing else is needed.\n\n"
-        "Try it for free:      forkodds test --ai pretend\n"
-        "Test a real model:    forkodds test\n"
+        f"Try it for free:      {_test(file)} --ai pretend\n"
+        f"Test a real model:    {_test(file)}\n"
         f"Test your own agent:  {guide}"
     )
 
@@ -176,6 +177,13 @@ def _cases(world: PaymentCompany) -> list[str]:
         )
         lines.append(f"reason = {_quote(case.reason)}")
     return lines
+
+
+def _test(file: Path) -> str:
+    """The command that tests it. Only the usual name can be left out."""
+    if file == Path("forkodds.toml"):
+        return "forkodds test"
+    return f'forkodds test "{file}"' if " " in str(file) else f"forkodds test {file}"
 
 
 def _check_new(file: Path) -> None:

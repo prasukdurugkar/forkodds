@@ -12,7 +12,7 @@ export function GET() {
   const text = [
     "# ForkOdds",
     "",
-    "> Crash tests for AI agents. ForkOdds puts an agent in a pretend copy of a payment, shop or booking system, finds the rare run that ends in disaster (such as a double refund), estimates how often it would happen, and says how to fix it. Python 3.11 or newer: `pip install forkodds`.",
+    "> Crash tests for AI agents. ForkOdds puts an agent in a pretend copy of a payment, shop or booking system, finds the rare run that ends in disaster (such as a double refund), estimates how often it would happen, and says how to fix it. `forkodds scan` reads Python, JavaScript and TypeScript code, and finds the lines that could pay, order or book twice. Python 3.11 or newer: `pip install forkodds`.",
     "",
     `Website: ${HOME}/`,
     "",

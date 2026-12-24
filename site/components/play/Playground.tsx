@@ -79,6 +79,7 @@ export function Playground() {
 
   const run = useCallback((next: Rules) => {
     setRules(next);
+    setFailed(false);
     setTest({ rules: next, sure: false, ordinary: null, forked: null });
     // A test that nobody waits for any more is stopped, so that the new one starts at once.
     worker.current?.terminate();
@@ -105,8 +106,14 @@ export function Playground() {
   }, []);
 
   useEffect(() => {
-    run(read(location.hash) ?? FIRST);
-    return () => worker.current?.terminate();
+    const start = () => run(read(location.hash) ?? FIRST);
+    start();
+    // Somebody opened another shared robot in this tab.
+    addEventListener("hashchange", start);
+    return () => {
+      removeEventListener("hashchange", start);
+      worker.current?.terminate();
+    };
   }, [run]);
 
   const change = (part: Partial<Rules>) => {
@@ -176,7 +183,7 @@ export function Playground() {
           />
         </form>
 
-        <div className={styles.result} aria-busy={!sure}>
+        <div className={styles.result} aria-busy={!sure && !failed}>
           <div aria-live="polite">
             <h2>{failed ? "Your browser can’t run this test" : forked ? headline(forked.odds) : "Playing the days"}</h2>
             <p className={styles.verdict}>{verdict ? VERDICTS[verdict] : forked && "A first look. Checking it with ten times more days."}</p>

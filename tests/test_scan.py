@@ -1,12 +1,14 @@
 """Reading code: every way to act twice that the scan knows, next to code that is fine."""
 
 import json
+import re
+import time
 from pathlib import Path
 
 import pytest
 
 from forkodds.cli import main
-from forkodds.scan import RULES, Scan, scan
+from forkodds.scan import RULES, Scan, scan, show
 from forkodds.scan.show import as_markdown
 from forkodds.world import WorldError
 
@@ -664,3 +666,231 @@ def test_other_names_for_a_key(key: str, tmp_path: Path) -> None:
     code = f"@tool\ndef buy(x, {key}):\n    return shop.create_order(x, {key}={key})\n"
     assert found(tmp_path, code) == []
     assert found(tmp_path, code.replace(f", {key}={key}", "")) == [("look", "no-key", 3)]
+
+
+BAD = tool(REFUND.format(key=""))
+SAMPLES = re.findall(
+    r"^=== (.+?) === (.+)\n((?:(?!=== ).*\n?)*)",
+    (Path(__file__).parent / "scan_samples.txt").read_text(encoding="utf-8"),
+    re.MULTILINE,
+)
+
+
+@pytest.mark.parametrize(("name", "expected", "code"), SAMPLES, ids=[s[0] for s in SAMPLES])
+def test_samples(name: str, expected: str, code: str, tmp_path: Path) -> None:
+    result = found(tmp_path, code, f"agent.{name.rsplit('.', 1)[1]}")
+    said = ", ".join(f"{level} {rule} {line}" for level, rule, line in result)
+    assert (said or "good") == expected
+
+
+PAY = "@tool\ndef pay(a):\n    stripe.Payout.create(amount=a)"
+ALLOWED = {
+    "at the end": (f"import stripe\n{PAY}  # forkodds: ok\n", 0),
+    "above": (f"import stripe\n{PAY}\n".replace("    s", "    # forkodds: ok\n    s"), 0),
+    "above, with a reason in two lines": (
+        f"import stripe\n{PAY}\n".replace("    s", "    # forkodds: ok, since\n    # x\n    s"),
+        0,
+    ),
+    "after a call in many lines": (
+        f"import stripe\n{PAY}  # forkodds: ok\n".replace(
+            "(amount=a)", "(\n        amount=a\n    )"
+        ),
+        0,
+    ),
+    "only for the line before": (
+        f"import stripe\n{PAY}  # forkodds: ok\n    stripe.Transfer.create(amount=a)\n",
+        1,
+    ),
+    "in a text": (
+        f"import stripe\n{PAY}\n".replace("    s", "    x = '# forkodds: ok'\n    s"),
+        1,
+    ),
+    "after a strange line break": (f"import stripe\n\x0c\n{PAY}  # forkodds: ok\n", 0),
+}
+
+
+@pytest.mark.parametrize("name", ALLOWED)
+def test_where_the_comment_counts(name: str, tmp_path: Path) -> None:
+    code, left = ALLOWED[name]
+    result = look(tmp_path, code)
+    assert (len(result.findings), result.allowed) == (left, 0 if name == "in a text" else 1)
+
+
+def test_the_comment_in_javascript(tmp_path: Path) -> None:
+    call = "stripe\n  .refunds\n  .create({ payment_intent: payment, amount })"
+    code = (
+        "import Stripe from 'stripe';\n// forkodds: ok, our own list\n"
+        f"server.tool('refund', {{}}, async ({{ payment, amount }}) => {call});\n"
+    )
+    assert look(tmp_path, code, "agent.ts").allowed == 1
+    assert look(
+        tmp_path, code.replace("//", "x = '//").replace("list", "list'"), "agent.ts"
+    ).findings
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("big.PY", BAD.encode()),
+        ("wide.py", BAD.encode("utf-16")),
+        ("marked.py", b"\xef\xbb\xbf" + BAD.encode()),
+        ("old.py", BAD.replace("\n", "\r").encode()),
+    ],
+)
+def test_reads_files_from_every_editor(name: str, data: bytes, tmp_path: Path) -> None:
+    (tmp_path / name).write_bytes(data)
+    assert [f.rule for f in scan(tmp_path).findings] == ["no-key"]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("broken.py", "def ("),
+        ("broken.ts", "const = = {{{"),
+        ("deep.py", "x = " + "-" * 20_000 + "1"),
+        ("zero.js", "a\0b"),
+        ("notes.ipynb", "{}"),
+        ("page.vue", "<script></script>"),
+        ("README.md", "# Hello"),
+    ],
+)
+def test_never_says_fine_about_code_it_did_not_understand(
+    name: str,
+    text: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    assert run(monkeypatch, str(tmp_path)) == 3
+    assert run(monkeypatch, str(tmp_path / name)) == 3
+    assert "Nothing to fix" not in capsys.readouterr().out
+
+
+def test_names_the_files_it_could_not_read(tmp_path: Path) -> None:
+    (tmp_path / "broken.py").write_text("def (", encoding="utf-8")
+    (tmp_path / "half.ts").write_text("const x = 1;\nconst = = {", encoding="utf-8")
+    result = look(tmp_path, "x = 1\n")
+    assert (result.unread, result.partly) == (("broken.py",), ("half.ts",))
+    for text in (show.as_text(result), show.as_markdown(result)):
+        assert "broken.py" in text
+        assert "half.ts" in text
+
+
+def test_a_link_that_leads_back_is_read_once(tmp_path: Path) -> None:
+    (tmp_path / "inside").mkdir()
+    try:
+        (tmp_path / "inside" / "again").symlink_to(tmp_path, target_is_directory=True)
+        (tmp_path / "link.py").symlink_to(tmp_path / "agent.py")
+    except OSError:
+        pytest.skip("This computer allows no links.")
+    assert len(look(tmp_path, BAD).findings) == 1
+    assert len(scan(tmp_path / "link.py").findings) == 1
+
+
+def test_functions_that_call_each_other_take_no_time(tmp_path: Path) -> None:
+    code = "import stripe\ndef f0(a):\n    stripe.Payout.create(amount=a)\n"
+    for n in range(1, 40):
+        code += f"def f{n}(a):\n" + f"    f{n - 1}(a)\n" * 4
+    started = time.monotonic()
+    look(tmp_path, f"{code}@tool\ndef pay(a):\n    f39(a)\n")
+    assert time.monotonic() - started < 10
+
+
+def test_names_in_sarif_are_addresses(tmp_path: Path) -> None:
+    result = look(tmp_path, BAD, "my agent #1.py")
+    assert '"uri": "my%20agent%20%231.py"' in show.as_sarif(result)
+
+
+def test_a_result_that_cannot_be_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    look(tmp_path, BAD)
+    assert run(monkeypatch, str(tmp_path), "--sarif", str(tmp_path)) == 3
+
+
+@pytest.mark.parametrize(
+    ("code", "fix"),
+    [
+        (BAD, 'stripe.Refund.create(..., idempotency_key=f"refund-{claim_id}")'),
+        (
+            "from stripe import StripeClient\nclient = StripeClient('x')\n@tool\n"
+            "def refund(p, a):\n"
+            "    client.v1.refunds.create({'payment_intent': p, 'amount': a})\n",
+            'client.v1.refunds.create({...}, options={"idempotency_key": f"refund-{claim_id}"})',
+        ),
+        (
+            "import razorpay\n@tool\ndef refund(p, a):\n"
+            "    client.refund.create({'payment_id': p, 'amount': a})\n",
+            'headers={"X-Refund-Idempotency": f"refund-claim-{claim_id}"})',
+        ),
+    ],
+)
+def test_the_fix_fits_the_client(code: str, fix: str, tmp_path: Path) -> None:
+    finding = look(tmp_path, code).findings[0]
+    assert fix in f"{finding.fix} {finding.code}"
+
+
+PROGRESS = """
+server.registerTool("wait", {annotations: {readOnlyHint: true}}, async ({id}, extra) => {
+  await extra.sendNotification({method: "notifications/progress", params: {progress: 1}});
+  return client.wait(id);
+});
+"""
+
+
+def test_telling_a_program_how_far_it_is_sends_no_message(tmp_path: Path) -> None:
+    assert found(tmp_path, PROGRESS, "server.ts") == []
+    assert found(tmp_path, PROGRESS.replace("notifications/progress", "sms"), "server.ts")
+
+
+IN_TABLE = 'db.table("orders").insert({"items": ctx.cart, "address": address}).execute()'
+
+
+def test_a_key_that_is_only_made_when_none_was_given(tmp_path: Path) -> None:
+    helper = "import uuid\ndef new_id():\n    return str(uuid.uuid4())\n"
+    refund = tool(REFUND.format(key=", idempotency_key={}")).replace("amount)", "amount, key=None)")
+    given = found(tmp_path, helper + refund.format("key or new_id()"))
+    assert "new-key" not in [rule for _, rule, _ in given]
+    assert "new-key" in [rule for _, rule, _ in found(tmp_path, helper + refund.format("new_id()"))]
+
+
+@pytest.mark.parametrize(
+    ("order", "emptied", "count"),
+    [
+        (IN_TABLE, "ctx.cart = []", 0),
+        (IN_TABLE, "ctx.cart.clear()", 0),
+        (IN_TABLE, "ctx.done = []", 1),
+        # Without an answer, the basket is still full.
+        ('requests.post("https://shop.example/orders", json=dict(x=1))', "ctx.cart = []", 1),
+    ],
+)
+def test_an_order_that_uses_up_the_basket(
+    order: str, emptied: str, count: int, tmp_path: Path
+) -> None:
+    code = f"""
+import requests
+@tool
+def place_order(ctx, address):
+    if not ctx.cart:
+        return "Your basket is empty."
+    {order}
+    {emptied}
+    return "Ordered."
+"""
+    assert len(found(tmp_path, code)) == count
+
+
+def test_an_ai_that_is_told_to_stop_does_not_try_again(tmp_path: Path) -> None:
+    code = """
+import requests
+@tool
+def create_booking(slot):
+    try:
+        requests.post("https://desk.example/bookings", json=dict(slot=slot))
+    except Exception:
+        return "The booking failed. {then}"
+    return "Booked."
+"""
+    stop = code.replace("{then}", "Apologise and say that the team will call.")
+    again = code.replace("{then}", "Try again.")
+    assert "says-failed" not in [rule for _, rule, _ in found(tmp_path, stop)]
+    assert "says-failed" in [rule for _, rule, _ in found(tmp_path, again)]

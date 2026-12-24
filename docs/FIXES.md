@@ -48,7 +48,7 @@ After:
 made = shop.payment.refund(
     payment_id,
     {"amount": amount},
-    headers={"X-Refund-Idempotency": f"refund-{claim_id}"},
+    headers={"X-Refund-Idempotency": f"refund-claim-{claim_id}"},
 )
 ```
 

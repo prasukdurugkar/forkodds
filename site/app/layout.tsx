@@ -14,9 +14,12 @@ export const metadata: Metadata = {
   metadataBase: new URL(`${HOME}/`),
   title: { default: "ForkOdds: crash tests for AI agents", template: "%s | ForkOdds" },
   description: about,
+  // Each page names its own address on GitHub Pages, because there is a copy of this site elsewhere.
+  alternates: { canonical: "./" },
   icons: { icon: file("/icon.svg") },
   openGraph: {
     type: "website",
+    url: "./",
     siteName: "ForkOdds",
     images: [{ url: `${HOME}/card.png`, width: 1200, height: 630, alt: "ForkOdds: how often will your AI agent pay someone twice?" }],
   },

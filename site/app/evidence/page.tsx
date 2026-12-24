@@ -141,7 +141,10 @@ export default function Evidence() {
       <section className={`wrap section ${styles.tries}`}>
         <h2 className="title">Days on which somebody got it twice</h2>
         <p className="lead">
-          Stress tests with real AI. 1 in 4 calls got no answer. These are few days, so 0 doesn’t mean never.
+          Stress tests with real AI. 1 in 4 calls got no answer. These are few days, so 0 doesn’t mean never. The
+          Razorpay refunds were measured with a pretend Razorpay that was{" "}
+          <Link href="/docs/payments/#what-a-real-razorpay-test-account-did">kinder than the real one</Link>, so 8 of 160
+          is probably too low.
         </p>
         <ul>
           {TRIES.map(({ what, days, bad, note, guide }) => (

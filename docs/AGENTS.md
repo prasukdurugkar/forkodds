@@ -98,7 +98,7 @@ forkodds init --example langgraph       # or openai-agents, or vercel-ai
 |---|---|
 | **LangChain and LangGraph** | Works as it is. An error in a tool ends the whole run, so let your tools return errors as text. **`ToolRetryMiddleware()` runs a refund again by itself**, up to three times, each time with a new key. Name only tools that look something up: `ToolRetryMiddleware(tools=["show_refunds"])` |
 | **OpenAI Agents SDK** | Works as it is, with your OpenAI key in `FORKODDS_SERVER_KEY`. It stops after 10 turns, which counts as a crash: use `max_turns=50`. `conversation_id` can't be tested, because all runs would share one conversation. WebSockets don't work, but they are off unless you turn them on |
-| **Vercel AI SDK** | Works as it is. It stops after one step unless you set `stopWhen` |
+| **Vercel AI SDK** | Works as it is. It stops after one step unless you set `stopWhen`. With Stripe's library, end your program with `process.exit()`. Otherwise a run can take 80 seconds longer |
 | **Claude Agent SDK** | Works as it is. Use `setting_sources=[]`, or it loads your own Claude settings |
 | **Pydantic AI** | Works as it is |
 

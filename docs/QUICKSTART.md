@@ -169,10 +169,10 @@ Open the whole address, with the secret at its end. Under **Test your own agent*
 
 Your own agent uses a real AI, so a test of it needs a key and costs money. ForkOdds reads a Claude key from the environment variable `FORKODDS_CLAUDE_KEY`. Never write it in a file in your project, and never paste it into the page.
 
-Windows, in PowerShell 7. It asks for the key without showing it:
+Windows, in PowerShell. It asks for the key without showing it. Paste with a right-click:
 
 ```powershell
-[Environment]::SetEnvironmentVariable('FORKODDS_CLAUDE_KEY', (Read-Host 'Paste your key' -MaskInput), 'User')
+[Environment]::SetEnvironmentVariable('FORKODDS_CLAUDE_KEY', [Net.NetworkCredential]::new('', (Read-Host 'Paste your key' -AsSecureString)).Password, 'User')
 ```
 
 Then open a new terminal, because the old one doesn't know the key yet.

@@ -2,9 +2,11 @@
 
 import asyncio
 import base64
+import contextlib
 import csv
 import io
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -19,11 +21,11 @@ import pytest
 from starlette.testclient import TestClient
 from test_guard import Shop, owed
 
-from forkodds.guard.companies import Answer, Call
+from forkodds.guard.companies import Answer, Call, Stripe
 from forkodds.guard.demo import Demo
 from forkodds.guard.rules import Rules
 from forkodds.guard.service import Messenger, RealCompany, Service
-from forkodds.team.server import Team
+from forkodds.team.server import Team, run
 from forkodds.team.store import Store
 from forkodds.world import WorldError
 
@@ -375,3 +377,86 @@ def test_a_no_can_be_taken_back_on_the_page(office: Office) -> None:
     assert (
         office.admin.post(f"/api/refunds/{id}", json={"choice": "agree"}).json()["state"] == "done"
     )
+
+
+def test_without_its_records_the_guard_holds_everything_and_says_so(
+    office: Office, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any, **__: Any) -> Any:
+        raise sqlite3.OperationalError("attempt to write a readonly database")
+
+    monkeypatch.setattr(office.service.guard, "handle", broken)
+    answer = office.refund()
+    assert answer.status_code == 503
+    assert "holds everything" in answer.text
+    assert "error" in answer.json()
+    monkeypatch.setattr(office.service.ledger, "agent", broken)
+    assert "holds everything" in office.refund().text
+    assert office.shop.creates == 0
+    assert office.visitor().get("/healthz").status_code == 200
+    monkeypatch.setattr(office.store, "check", broken)
+    assert office.visitor().get("/healthz").status_code == 503
+
+
+def test_two_dashboards_on_one_computer_do_not_share_a_session(tmp_path: Path) -> None:
+    offices = [Office("stripe", tmp_path / name) for name in ("a", "b")]
+    first, second = (set(office.admin.cookies.keys()) for office in offices)
+    assert len(first) == len(second) == 1
+    assert first != second
+    for office in offices:
+        assert Team(office.store)._cookie in office.admin.cookies
+        office.service.close()
+        office.store.close()
+
+
+def test_what_an_agent_wrote_can_not_dress_up_a_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[str] = []
+    rules = Rules("stripe", "USD", 1, 1, tell="CHAT", page="https://odds.example")
+    tell = Messenger(rules, {"CHAT": "http://127.0.0.1:9/secret"})
+    monkeypatch.setattr(tell, "_send", sent.append)
+    tell("For ticket <!channel> <https://evil.example|Agree> [Agree](https://evil.example) @all.")
+    for _ in range(100):
+        if sent:
+            break
+        time.sleep(0.02)
+    text = sent[0].removesuffix(tell._more)
+    assert not re.search(r"[<>@]|\]\(|://", text)
+    assert tell._more.strip().startswith("https://")
+
+
+class Dripping(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Request-Id", "req_1")
+        self.send_header("Retry-After", "7")
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            for part in (b"{}",) if "fast" in self.path else (b" " for _ in range(100)):
+                self.wfile.write(part)
+                self.wfile.flush()
+                time.sleep(0.1)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+def test_an_answer_that_only_drips_in_is_no_answer() -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Dripping)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{server.server_port}"
+    company = RealCompany(Stripe(), {"STRIPE_API_KEY": "rk_test_x"}, address)
+    start = time.monotonic()
+    assert company(Call("GET", "/slow", within=1)) is None
+    assert time.monotonic() - start < 3
+    fast = company(Call("GET", "/fast", within=5))
+    assert fast
+    assert fast.headers["Request-Id"] == "req_1"
+    assert fast.headers["Retry-After"] == "7"
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_damaged_database_is_explained(tmp_path: Path) -> None:
+    (tmp_path / "forkodds.db").write_bytes(b"not a database, but long enough to be read" * 100)
+    with pytest.raises(WorldError, match="--restore"):
+        run(tmp_path, "127.0.0.1", 0, https=False)

@@ -1,0 +1,843 @@
+Small pieces of code, and what the scan has to say about each of them.
+"good" means that nothing is wrong. Others have the level, the rule and the line of each finding.
+
+=== kwargs passthrough.py === good
+import stripe
+def make(ticket, **kwargs):
+    return stripe.Refund.create(**kwargs)
+@tool
+def refund(ticket, payment, amount):
+    return make(ticket, payment_intent=payment, amount=amount, idempotency_key=f'refund-{ticket}')
+
+=== params dict.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    params = {'payment_intent': payment, 'amount': amount, 'idempotency_key': f'r-{ticket}'}
+    return stripe.Refund.create(**params)
+
+=== params dict subscript.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    params = {'payment_intent': payment, 'amount': amount}
+    params['idempotency_key'] = f'r-{ticket}'
+    return stripe.Refund.create(**params)
+
+=== params dict update.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    params = {'payment_intent': payment, 'amount': amount}
+    params.update(idempotency_key=f'r-{ticket}')
+    return stripe.Refund.create(**params)
+
+=== spread from helper.py === good
+import stripe
+def keyed(ticket):
+    return {'idempotency_key': f'r-{ticket}'}
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount, **keyed(ticket))
+
+=== StripeClient options.py === good
+from stripe import StripeClient
+client=StripeClient('x')
+@tool
+def refund(ticket, payment, amount):
+    return client.v1.refunds.create(params={'payment_intent': payment, 'amount': amount}, options={'idempotency_key': f'r-{ticket}'})
+
+=== StripeClient full refund positional.py === good
+from stripe import StripeClient
+client=StripeClient('x')
+@tool
+def refund(payment):
+    return client.v1.refunds.create({'payment_intent': payment})
+
+=== StripeClient full refund params.py === good
+from stripe import StripeClient
+client=StripeClient('x')
+@tool
+def refund(payment):
+    return client.v1.refunds.create(params={'payment_intent': payment})
+
+=== StripeClient options helper.py === good
+from stripe import StripeClient
+client=StripeClient('x')
+def once(t):
+    return {'idempotency_key': f'r-{t}'}
+@tool
+def refund(ticket, payment, amount):
+    return client.v1.refunds.create({'payment_intent': payment, 'amount': amount}, once(ticket))
+
+=== stored random key.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    key = db.get_key(ticket)
+    if key is None:
+        key = str(uuid4())
+        db.save_key(ticket, key)
+    return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=key)
+
+=== metadata request_id random but key fixed.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount, metadata={'request_id': str(uuid4())}, idempotency_key=f'r-{ticket}')
+
+=== ulid attribute.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=f'refund-{ticket.ulid}')
+
+=== metadata amount on full refund.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, metadata={'amount': amount})
+
+=== confirm false.py === good
+import stripe
+@tool
+def start(amount):
+    return stripe.PaymentIntent.create(amount=amount, currency='inr', confirm=False)
+
+=== own model Refund.py === good
+import stripe
+from app.models import Refund
+@tool
+def note_refund(ticket, amount):
+    return Refund.create(ticket=ticket, amount=amount)
+
+=== pubsub subscription.py === good
+import stripe
+@tool
+def subscribe(topic):
+    return pubsub.subscriptions.create(topic=topic)
+
+=== razorpay full.py === good
+import razorpay
+@tool
+def refund(payment):
+    return client.payment.refund(payment)
+
+=== razorpay own wrapper.py === good
+import razorpay
+class Payments:
+    def refund(self, ticket, payment, amount):
+        return client.payment.refund(payment, {'amount': amount}, headers={'X-Refund-Idempotency': f'refund-{ticket}'})
+payments = Payments()
+@tool
+def refund_customer(ticket, payment, amount):
+    return payments.refund(ticket, payment, amount)
+
+=== razorpay headers helper.py === good
+import razorpay
+@tool
+def refund(ticket, payment, amount):
+    return client.payment.refund(payment, {'amount': amount}, headers=once(ticket))
+
+=== razorpay receipt.py === good
+import razorpay
+@tool
+def refund(ticket, payment, amount):
+    return client.payment.refund(payment, {'amount': amount, 'receipt': f'r-{ticket}'})
+
+=== langgraph task before interrupt.py === good
+import stripe
+from langgraph.func import entrypoint, task
+from langgraph.types import interrupt
+@task
+def pay(payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount).id
+@entrypoint(checkpointer=cp)
+def flow(state):
+    done = pay(state['p'], 5).result()
+    ok = interrupt('Send the receipt?')
+    return done
+
+=== guarded before interrupt.py === good
+import stripe
+from langgraph.types import interrupt
+def node(state):
+    if not state.get('refund_id'):
+        return {'refund_id': stripe.Refund.create(payment_intent=state['p'], amount=5).id}
+    ok = interrupt('ok?')
+
+=== worker queue loop.py === good
+import stripe
+def worker():
+    while True:
+        job = queue.get()
+        try:
+            if job is None:
+                break
+            stripe.Transfer.create(amount=job.amount, destination=job.to)
+        except Exception:
+            log.exception('job failed')
+
+=== loop range items.py === good
+import stripe
+def pay_all(claims):
+    for i in range(len(claims)):
+        claim = claims[i]
+        try:
+            if claim.stop:
+                break
+            stripe.Transfer.create(amount=claim.amount, destination=claim.to)
+        except Exception:
+            log.exception('claim failed')
+
+=== tenacity predicate.py === good
+import stripe
+from tenacity import retry, retry_if_exception
+@retry(retry=retry_if_exception(is_rate_limited))
+def refund(p,a):
+    return stripe.Refund.create(payment_intent=p, amount=a)
+
+=== tenacity one attempt.py === good
+import stripe
+from tenacity import retry, stop_after_attempt
+@retry(stop=stop_after_attempt(1))
+def refund(p,a):
+    return stripe.Refund.create(payment_intent=p, amount=a)
+
+=== loop lock_timeout only.py === good
+import stripe
+def refund(p,a):
+    for attempt in range(3):
+        try:
+            return stripe.Refund.create(payment_intent=p, amount=a)
+        except stripe.StripeError as e:
+            if e.code == 'lock_timeout':
+                time.sleep(1)
+                continue
+            raise
+
+=== date key.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=f'r-{ticket}-{datetime.now().date()}')
+
+=== create_async.py === good
+import stripe
+@tool
+async def refund(ticket, payment, amount):
+    return await stripe.Refund.create_async(payment_intent=payment, amount=amount, idempotency_key=f'r-{ticket}')
+
+=== partial.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    call = functools.partial(stripe.Refund.create, idempotency_key=f'r-{ticket}')
+    return call(payment_intent=payment, amount=amount)
+
+=== key by method.py === good
+import stripe
+class Pay:
+    @tool
+    def refund(self, ticket, payment, amount):
+        return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=self._key('refund', ticket))
+
+=== kwargs dict subscript.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    kwargs = dict(payment_intent=payment, amount=amount)
+    if ticket:
+        kwargs['idempotency_key'] = f'r-{ticket}'
+    return stripe.Refund.create(**kwargs)
+
+=== as params full.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return stripe.refunds.create({ payment_intent: payment } as Stripe.RefundCreateParams);
+  },
+});
+
+=== satisfies full.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return stripe.refunds.create({ payment_intent: payment } satisfies Stripe.RefundCreateParams);
+  },
+});
+
+=== options as.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return stripe.refunds.create({ payment_intent: payment, amount }, { idempotencyKey: `r-${ticket}` } as Stripe.RequestOptions);
+  },
+});
+
+=== requestOptions param.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+async function doRefund(payment: string, amount: number, requestOptions: Stripe.RequestOptions) {
+  return stripe.refunds.create({ payment_intent: payment, amount }, requestOptions);
+}
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return doRefund(payment, amount, { idempotencyKey: `r-${ticket}` });
+  },
+});
+
+=== options param control.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+async function doRefund(payment: string, amount: number, options: Stripe.RequestOptions) {
+  return stripe.refunds.create({ payment_intent: payment, amount }, options);
+}
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return doRefund(payment, amount, { idempotencyKey: `r-${ticket}` });
+  },
+});
+
+=== options helper.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+const once = (key: string) => ({ idempotencyKey: key });
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return stripe.refunds.create({ payment_intent: payment, amount }, once(`r-${ticket}`));
+  },
+});
+
+=== requestOptions const oneline.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    const requestOptions: Stripe.RequestOptions = { idempotencyKey: `r-${ticket}` };
+    return stripe.refunds.create({ payment_intent: payment, amount }, requestOptions);
+  },
+});
+
+=== opts const multiline.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    const opts: Stripe.RequestOptions = {
+      maxNetworkRetries: 2,
+      idempotencyKey: `r-${ticket}`,
+    };
+    return stripe.refunds.create({ payment_intent: payment, amount }, opts);
+  },
+});
+
+=== stored key.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    let key = await db.getKey(ticket);
+    if (!key) {
+      key = randomUUID();
+      await db.saveKey(ticket, key);
+    }
+    return stripe.refunds.create({ payment_intent: payment, amount }, { idempotencyKey: key });
+  },
+});
+
+=== new Date of due.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return stripe.refunds.create({ payment_intent: payment, amount }, { idempotencyKey: `r-${ticket.id}-${new Date(ticket.openedAt).toISOString()}` });
+  },
+});
+
+=== cuid prop.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return stripe.refunds.create({ payment_intent: payment, amount }, { idempotencyKey: `r-${ticket.cuid}` });
+  },
+});
+
+=== prisma refund.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return prisma.refund.create({ data: { ticket, amount } });
+  },
+});
+
+=== prisma subscription.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return prisma.subscription.create({ data: { id: ticket, plan: payment } });
+  },
+});
+
+=== confirm false.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return stripe.paymentIntents.create({ amount, currency: 'inr', confirm: false });
+  },
+});
+
+=== confirm in text.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return stripe.paymentIntents.create({ amount, currency: 'inr', description: 'please confirm' });
+  },
+});
+
+=== metadata amount full.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const refund = tool({
+  description: 'x', inputSchema: s,
+  execute: async ({ ticket, payment, amount }) => {
+    return stripe.refunds.create({ payment_intent: payment, metadata: { amount } });
+  },
+});
+
+=== razorpay full.ts === good
+import Razorpay from "razorpay";
+server.registerTool("refund", {}, async ({ payment }) => razorpay.payments.refund(payment));
+
+=== class method.ts === good
+import Stripe from "stripe";
+class Pay {
+  constructor(private stripe: Stripe) {}
+  async giveBack(ticket: string, payment: string, amount: number) {
+    return this.stripe.refunds.create({ payment_intent: payment, amount }, { idempotencyKey: this.key(ticket) });
+  }
+}
+server.tool("refund_customer", {}, async (i) => pay.giveBack(i.ticket, i.payment, i.amount));
+
+=== pRetry shouldRetry.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+export const go = (payment, amount) => pRetry(() => stripe.refunds.create({ payment_intent: payment, amount }), { shouldRetry: ({ error }) => error.statusCode === 429 });
+
+=== loop only 429.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+async function go(payment, amount) {
+  for (let i = 0; i < 3; i++) {
+    try { return await stripe.refunds.create({ payment_intent: payment, amount }); }
+    catch (e) { if (e instanceof Stripe.errors.StripeRateLimitError) { await sleep(1); continue; } throw e; }
+  }
+}
+
+=== worker.ts === good
+import Stripe from "stripe";
+import { tool } from "ai";
+const stripe = new Stripe(k);
+async function work() {
+  while (true) {
+    const job = await queue.take();
+    try {
+      if (!job) break;
+      await stripe.transfers.create({ amount: job.amount, destination: job.to });
+    } catch (e) { console.error(e); }
+  }
+}
+
+=== razorpay other client in stripe file.py === good
+import stripe
+@tool
+def pay_out(ticket, amount):
+    return wise.transfers.create(amount=amount, customerTransactionId=ticket)
+
+=== handler fn retry 429 httpx.py === good
+import stripe
+@backoff.on_exception(backoff.expo, Exception, giveup=lambda e: e.http_status != 429)
+def refund(payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount)
+
+=== celery retry.py === good
+import stripe
+@app.task(bind=True)
+def refund(self, payment, amount):
+    try:
+        return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=f'r-{payment}')
+    except Exception as e:
+        raise self.retry(exc=e)
+
+=== named with_retry given key.py === good
+import stripe
+def go(ticket, payment, amount):
+    return with_retry(lambda: stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=f'r-{ticket}'))
+
+=== closure key.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    key = f'r-{ticket}'
+    def once():
+        return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=key)
+    return once()
+
+=== cond expr key.py === good
+import stripe
+@tool
+def refund(ticket, payment, amount, key=None):
+    key = key or str(uuid4())
+    return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=key)
+
+=== class attr options.py === good
+import stripe
+class P:
+    @tool
+    def refund(self, ticket, payment, amount):
+        return stripe.Refund.create(payment_intent=payment, amount=amount, **self._once(ticket))
+
+=== spread options.ts === good
+import Stripe from "stripe";
+const stripe = new Stripe(k);
+server.tool('refund', {}, async ({ ticket, payment, amount }) => stripe.refunds.create({ payment_intent: payment, amount }, { ...base, ...once(ticket) }));
+
+=== ctx idempotency via generic.ts === good
+import Stripe from "stripe";
+const stripe = new Stripe(k);
+server.tool('refund', {}, async ({ ticket, payment, amount }) => {
+  const key = `r-${ticket}`;
+  return stripe.refunds.create({ payment_intent: payment, amount }, { ['idempotencyKey']: key });
+});
+
+=== control.py === fix no-key 4
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount)
+
+=== docstring already.py === fix no-key 5
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    '''Refund a customer who already paid.'''
+    return stripe.Refund.create(payment_intent=payment, amount=amount)
+
+=== docstring duplicate + retry middleware.py === fix sent-again 6, fix no-key 5
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    '''Refund a duplicate charge.'''
+    return stripe.Refund.create(payment_intent=payment, amount=amount)
+x = ToolRetryMiddleware()
+
+=== metadata external_id.py === fix no-key 4
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount, metadata={'external_id': ticket})
+
+=== metadata request_id.py === fix no-key 4
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount, metadata={'request_id': ticket})
+
+=== key None.py === fix no-key 4
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=None)
+
+=== attempt in key.py === fix sent-again 3
+import stripe
+def refund(ticket, payment, amount):
+    for attempt in range(3):
+        try:
+            return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=f'r-{ticket}-{attempt}')
+        except Exception:
+            time.sleep(1)
+
+=== return after try.py === fix sent-again 3
+import stripe
+def refund(ticket, payment, amount):
+    for attempt in range(3):
+        try:
+            r = stripe.Refund.create(payment_intent=payment, amount=amount)
+        except Exception:
+            time.sleep(1)
+            continue
+        return r
+
+=== flag loop.py === fix sent-again 4
+import stripe
+def refund(ticket, payment, amount):
+    done = False
+    while not done:
+        try:
+            stripe.Refund.create(payment_intent=payment, amount=amount)
+            done = True
+        except Exception:
+            time.sleep(1)
+
+=== counter while.py === fix sent-again 4
+import stripe
+def refund(ticket, payment, amount):
+    tries = 0
+    while tries < 3:
+        try:
+            return stripe.Refund.create(payment_intent=payment, amount=amount)
+        except stripe.APIConnectionError:
+            tries += 1
+
+=== key helper uuid.py === fix new-key 6
+import stripe
+def new_key():
+    return str(uuid4())
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=new_key())
+
+=== uuid7.py === fix new-key 4
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=str(uuid.uuid7()))
+
+=== datetime now.py === fix new-key 4
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount, idempotency_key=f'r-{datetime.now().isoformat()}')
+
+=== module-qualified interrupt.py === fix before-a-pause 4
+import stripe
+from langgraph import types
+def node(payment, amount):
+    stripe.Refund.create(payment_intent=payment, amount=amount)
+    ok = types.interrupt('ok?')
+
+=== helper interrupt.py === fix before-a-pause 6
+import stripe
+from langgraph.types import interrupt
+def ask():
+    return interrupt('ok?')
+def node(payment, amount):
+    stripe.Refund.create(payment_intent=payment, amount=amount)
+    ok = ask()
+
+=== tools variable.py === fix no-key 3
+import stripe
+def give_back(payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount)
+tools = [give_back]
+agent = create_agent('m', tools=tools)
+
+=== tools positional.py === fix no-key 3
+import stripe
+def give_back(payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount)
+agent = create_agent('m', [give_back])
+
+=== anthropic dispatch dict.py === fix no-key 4
+import stripe
+TOOLS=[{'name':'refund_customer','description':'x','input_schema':{}}]
+def give_back(payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount)
+RUN={'refund_customer': give_back}
+
+=== retry decorator var.py === fix sent-again 3
+import stripe
+from tenacity import retry
+resilient = retry(stop=stop_after_attempt(3))
+@resilient
+def refund(payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount)
+
+=== Retrying called.py === fix sent-again 5
+import stripe
+from tenacity import Retrying
+def pay(payment, amount):
+    return stripe.Refund.create(payment_intent=payment, amount=amount)
+Retrying(stop=stop_after_attempt(3))(pay, 'p', 5)
+
+=== with attempt.py === fix sent-again 4
+import stripe
+from tenacity import Retrying
+def pay(payment, amount):
+    for attempt in Retrying(stop=stop_after_attempt(3)):
+        with attempt:
+            stripe.Refund.create(payment_intent=payment, amount=amount)
+
+=== stamina.py === fix sent-again 3
+import stripe
+import stamina
+@stamina.retry(on=stripe.APIConnectionError, attempts=3)
+def pay(payment, amount):
+    stripe.Refund.create(payment_intent=payment, amount=amount)
+
+=== retry policy var.py === fix sent-again 6
+import stripe
+from langgraph.types import RetryPolicy
+P = RetryPolicy(max_attempts=3)
+def pay(payment, amount):
+    stripe.Refund.create(payment_intent=payment, amount=amount)
+g.add_node('pay', pay, retry_policy=P)
+
+=== retry_policy method.py === fix sent-again 7
+import stripe
+from langgraph.types import RetryPolicy
+class G:
+    def pay(self, payment, amount):
+        stripe.Refund.create(payment_intent=payment, amount=amount)
+    def b(self):
+        g.add_node(self.pay, retry_policy=[RetryPolicy()])
+
+=== timeout error str.py === fix no-key 5, fix says-failed 6
+import stripe
+@tool
+def refund(ticket, payment, amount):
+    try:
+        return stripe.Refund.create(payment_intent=payment, amount=amount)
+    except stripe.APIConnectionError:
+        return 'Refund failed. Try again.'
+
+=== StripeClient partial fix text.py === fix no-key 5
+from stripe import StripeClient
+client=StripeClient('x')
+@tool
+def refund(ticket, payment, amount):
+    return client.v1.refunds.create({'payment_intent': payment, 'amount': amount})
+
+=== razorpay refund.create fix text.py === fix no-key 4
+import razorpay
+@tool
+def refund(ticket, payment, amount):
+    return client.refund.create({'payment_id': payment, 'amount': amount})
+
+=== axios control.ts === look sent-again 3
+import axios from "axios";
+import axiosRetry from "axios-retry";
+axiosRetry(axios, { retries: 3 });
+async function pay(id) { return axios.post(`https://p.example/${id}/refund`, {}); }
+
+=== axios always.ts === look sent-again 3
+import axios from "axios";
+import axiosRetry from "axios-retry";
+axiosRetry(axios, { retries: 3, retryCondition: () => true });
+async function pay(id) { return axios.post(`https://p.example/${id}/refund`, {}); }
+
+=== axios network.ts === look sent-again 3
+import axios from "axios";
+import axiosRetry from "axios-retry";
+axiosRetry(axios, { retries: 3, retryCondition: axiosRetry.isNetworkOrIdempotentRequestError });
+async function pay(id) { return axios.post(`https://p.example/${id}/refund`, {}); }
+
+=== js return after try.ts === fix sent-again 4
+import Stripe from "stripe";
+const stripe = new Stripe(k);
+async function pay(payment, amount) {
+  for (let i = 0; i < 3; i++) {
+    let r;
+    try {
+      r = await stripe.refunds.create({ payment_intent: payment, amount });
+    } catch (e) {
+      await sleep(1);
+      continue;
+    }
+    return r;
+  }
+}
+
+=== js attempt key.ts === fix sent-again 4
+import Stripe from "stripe";
+const stripe = new Stripe(k);
+async function pay(payment, amount) {
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await stripe.refunds.create({ payment_intent: payment, amount }, { idempotencyKey: `r-${payment}-${i}` });
+    } catch (e) {
+      await sleep(1);
+    }
+  }
+}
+
+=== js undefined key.ts === fix no-key 3
+import Stripe from "stripe";
+const stripe = new Stripe(k);
+server.tool('refund', {}, async ({ payment, amount }) => stripe.refunds.create({ payment_intent: payment, amount }, { idempotencyKey: undefined }));
+
+=== js metadata requestId.ts === fix no-key 3
+import Stripe from "stripe";
+const stripe = new Stripe(k);
+server.tool('refund', {}, async ({ payment, amount, requestId }) => stripe.refunds.create({ payment_intent: payment, amount, metadata: { requestId } }));
+
+=== js error text already.ts === fix no-key 5
+import Stripe from "stripe";
+const stripe = new Stripe(k);
+server.tool('refund', {}, async ({ payment, amount }) => {
+  if (amount <= 0) throw new Error('nothing left, already refunded');
+  return stripe.refunds.create({ payment_intent: payment, amount });
+});
+
+=== doc example.py === fix sent-again 9, fix no-key 8
+import stripe
+from langchain.agents.middleware import ToolRetryMiddleware
+@tool
+def show_refunds(p):
+    return stripe.Refund.list(payment_intent=p)
+@tool
+def pay_out(claim_id, a):
+    return stripe.Transfer.create(amount=a, destination='x')
+x = ToolRetryMiddleware()
+
+=== optional chain.ts === fix no-key 3
+import Stripe from "stripe";
+const stripe = new Stripe(k);
+server.tool('refund', {}, async ({ ticket, payment, amount }) => stripe?.refunds.create({ payment_intent: payment, amount }));
+
+=== generic call.ts === fix no-key 3
+import Stripe from "stripe";
+const stripe = new Stripe(k);
+server.tool('refund', {}, async ({ ticket, payment, amount }: In): Promise<Out> => (stripe as any).refunds.create({ payment_intent: payment, amount }));

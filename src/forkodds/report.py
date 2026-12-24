@@ -45,6 +45,8 @@ def write(report: Report, path: Path, comparison: Comparison | None = None) -> N
 def headline(report: Report) -> str:
     if report.did_nothing:
         return "Your agent did no work, so this test says nothing"
+    if report.odds == 0 and report.range.high > 0.4:
+        return "No disaster seen, but these runs are too few to say more"
     if report.odds == 0:
         return f"No disaster seen. It's {between(0, report.range.high)}."
     if report.odds > 0.4:
@@ -63,8 +65,13 @@ def summary(report: Report) -> str:
         )
     if report.odds == 0:
         return (
-            f"{disaster} {report.model} never let it happen in {report.runs:,} ordinary runs. "
-            "That doesn't prove it's impossible, only that it's rare."
+            f"{disaster} {report.model} never let it happen in "
+            f"{report.runs:,} ordinary run{'s' * (report.runs > 1)}. "
+            + (
+                "That is too few to say how rare it is."
+                if report.range.high > 0.1
+                else "That doesn't prove it's impossible, only that it's rare."
+            )
         )
     sure = f"The true number is very likely {between(report.range.low, report.range.high)}."
     if report.stress:

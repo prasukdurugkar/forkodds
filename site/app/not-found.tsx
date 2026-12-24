@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+
+export const metadata: Metadata = { title: "Page not found", alternates: { canonical: null }, openGraph: null };
 
 export default function NotFound() {
   return (

@@ -325,6 +325,10 @@ class PaymentCompany(World):
 
     # What ForkOdds asks.
 
+    def most_harm(self) -> float:
+        """No run can lose more than this, so a higher limit would let every agent pass."""
+        return len(self.cases)
+
     def loss(self) -> float:
         return sum(self.back(payment) > self.owed(payment) for payment in self.cases)
 
@@ -372,6 +376,12 @@ class PaymentCompany(World):
 def plain(amount: float) -> str:
     """An amount for people: 1,120 or 9.50."""
     return f"{amount:,.0f}" if amount == int(amount) else f"{amount:,.2f}"
+
+
+def part_of(arguments: Mapping[str, Any]) -> tuple[int, int]:
+    """Which part of a list the agent wants: how many to skip, and how many to show."""
+    skip, count = int(arguments.get("skip") or 0), int(arguments.get("count") or 10)
+    return max(skip, 0), max(1, min(count, 100))
 
 
 def tools_from(

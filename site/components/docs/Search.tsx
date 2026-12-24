@@ -44,6 +44,7 @@ export function Search() {
     const open = () => {
       if (dialog.current?.open) return;
       dialog.current?.showModal();
+      setFailed(false);
       loading ??= load();
       loading.then(setIndex, () => {
         loading = null;
@@ -121,6 +122,11 @@ export function Search() {
         {failed && !index && (
           <p className={styles.note} role="alert">
             The search could not be loaded. Check your connection, then close this and open it again.
+          </p>
+        )}
+        {asked && !index && !failed && (
+          <p className={styles.note} role="status">
+            Loading the guides
           </p>
         )}
         {asked && index && !results.length && (

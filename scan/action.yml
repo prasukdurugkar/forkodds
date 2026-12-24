@@ -25,7 +25,11 @@ runs:
         SOURCE: ${{ github.action_path }}/..
       run: |
         "$PYTHON" -m venv "$RUNNER_TEMP/forkodds-scan"
-        "$RUNNER_TEMP/forkodds-scan/bin/pip" install --quiet "$SOURCE"
+        # Windows has another name for the folder with the programs.
+        programs="$RUNNER_TEMP/forkodds-scan/bin"
+        if [ -d "$RUNNER_TEMP/forkodds-scan/Scripts" ]; then programs="$RUNNER_TEMP/forkodds-scan/Scripts"; fi
+        echo "FORKODDS_SCAN=$programs" >> "$GITHUB_ENV"
+        "$programs/python" -m pip install --quiet "$SOURCE"
     - name: Scan the code
       shell: bash
       env:
@@ -36,4 +40,4 @@ runs:
         options=(--markdown "$GITHUB_STEP_SUMMARY")
         if [ -n "$SARIF" ]; then options+=(--sarif "$SARIF"); fi
         if [ "$REPORT_ONLY" = "true" ]; then options+=(--report-only); fi
-        "$RUNNER_TEMP/forkodds-scan/bin/forkodds" scan "${options[@]}" -- "$PLACE"
+        "$FORKODDS_SCAN/forkodds" scan "${options[@]}" -- "$PLACE"

@@ -23,7 +23,12 @@ export function Header() {
   useEffect(() => menu.current?.close(), [path]);
 
   const links = PAGES.map(({ href, name }) => (
-    <Link key={href} href={href} aria-current={path.startsWith(href) ? "page" : undefined}>
+    <Link
+      key={href}
+      href={href}
+      aria-current={path.startsWith(href) ? "page" : undefined}
+      onClick={() => menu.current?.close()}
+    >
       {name}
     </Link>
   ));
@@ -54,7 +59,12 @@ export function Header() {
           </button>
         </div>
       </div>
-      <dialog ref={menu} className={styles.menu} aria-label="Menu">
+      <dialog
+        ref={menu}
+        className={styles.menu}
+        aria-label="Menu"
+        onClick={(event) => event.target === menu.current && menu.current.close()}
+      >
         <button type="button" className={styles.icon} aria-label="Close the menu" onClick={() => menu.current?.close()}>
           <XIcon size={23} aria-hidden />
         </button>

@@ -21,7 +21,7 @@ pip install forkodds
 forkodds test refunds --ai pretend
 ```
 
-The test takes about 10 seconds and writes a report you can open in a browser. The pretend AI follows fixed rules, so its true odds are known: 1 in 6,428. Expect a number near that, with a range.
+The test takes 10 to 20 seconds and writes a report you can open in a browser. The pretend AI follows fixed rules, so its true odds are known: 1 in 6,428. Expect a number near that, with a range.
 
 ## Scan your code first
 
@@ -126,10 +126,10 @@ Saved disasters are played again on every test. The build fails if one comes bac
 
 ### Your Claude key
 
-ForkOdds reads it from the environment variable `FORKODDS_CLAUDE_KEY`. Never put it in a file in this folder. In PowerShell 7 this asks for it without showing it. Open a new terminal afterwards:
+ForkOdds reads it from the environment variable `FORKODDS_CLAUDE_KEY`. Never put it in a file in this folder. On Windows, this asks for it in PowerShell without showing it. Paste with a right-click, and open a new terminal afterwards:
 
 ```powershell
-[Environment]::SetEnvironmentVariable('FORKODDS_CLAUDE_KEY', (Read-Host 'Paste your key' -MaskInput), 'User')
+[Environment]::SetEnvironmentVariable('FORKODDS_CLAUDE_KEY', [Net.NetworkCredential]::new('', (Read-Host 'Paste your key' -AsSecureString)).Password, 'User')
 ```
 
 On macOS and Linux, this keeps it for the current terminal:

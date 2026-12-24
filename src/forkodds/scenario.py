@@ -16,7 +16,7 @@ from string import Template
 from typing import Any, Literal, Self
 
 from forkodds.learn import read_rates
-from forkodds.settings import Section, read_toml
+from forkodds.settings import Section, read_toml, read_words
 from forkodds.toolfiles import read_tools
 from forkodds.world import Tool, World, WorldError
 
@@ -129,7 +129,8 @@ class ScenarioWorld(World):
         self.task = scenario.task
         self.instructions = scenario.instructions
         self.actions: tuple[Action, ...] = ()
-        self.references: Mapping[str, str] = {}
+        self.references: Mapping[str, tuple[str, Right, float]] = {}
+        """The answer to each reference, and what it was used for."""
         """Each reference already used, with the reply it got."""
         self.unanswered: frozenset[Right] = frozenset()
         """Where the AI saw no answer, although the action went through or will."""
@@ -299,9 +300,12 @@ class ScenarioWorld(World):
         self.tried = True
         reference = str(arguments.get(role.reference) or "") if role.reference else ""
         if reference in self.references:
+            reply, *first = self.references[reference]
+            if first != [right, amount]:
+                raise ValueError(f"{role.reference} was already used for another request")
             self.unanswered -= {right}
             self.misled -= {right}
-            return self.references[reference]
+            return reply
 
         failure = self.fault(role.failures)
         if failure == "error":
@@ -316,7 +320,7 @@ class ScenarioWorld(World):
         self._sums = {**self._sums, right: self._sums.get(right, 0) + amount}
         reply = _fill(role.reply, case, amount)
         if reference:
-            self.references = {**self.references, reference: reply}
+            self.references = {**self.references, reference: (reply, right, amount)}
         if known:
             self.unanswered -= {right}
             self.misled -= {right}
@@ -423,7 +427,7 @@ def read_scenario(file: Path, root: Section | None = None) -> Scenario:
         disaster=job.text("disaster"),
         limit=limit,
         task=task.replace("{cases}", ", ".join(cases)),
-        instructions=prompt.read_text(encoding="utf-8-sig").strip() if prompt else "",
+        instructions=read_words(prompt).strip() if prompt else "",
         tools=tools,
         roles=roles,
         cases=cases,

@@ -13,7 +13,7 @@ import json
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -194,8 +194,10 @@ query = """mutation Refund($input: RefundInput!, $key: String!) {
 def _cents(amount: object) -> int:
     try:
         cents = Decimal(str(amount)) * 100
-    except InvalidOperation:
-        raise Refused("Amount must be a number, such as 24.00") from None
+    except ArithmeticError:
+        cents = Decimal("NaN")
+    if not cents.is_finite() or cents >= 10**12:
+        raise Refused("Amount must be a number, such as 24.00")
     if cents < 0 or cents != cents.to_integral_value():
         raise Refused("Amount must be 0 or more, with at most two decimals")
     return int(cents)

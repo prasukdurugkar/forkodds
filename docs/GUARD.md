@@ -212,9 +212,9 @@ A guard in front of your payments has a price. This is what we measured, on a la
 
 And this is what can annoy people:
 
-- **A correct refund can wait for a person**, because it is above your limit or the second one for a payment. How often depends on your business, not on us. Find out before it matters: with `only_watch = true` nothing is held, and the page shows what would have been. If that is more than your team can look at in a day, raise `ask_above` or set `once = false`. The guard then still asks if the same amount was already refunded and it can't tell the two apart.
+- **A correct refund can wait for a person**, because it is above your limit or the second one for a payment. How often depends on your business, not on us. Find out before it matters: with `only_watch = true` nothing is held, and the page shows what would have been. If that is more than your team can look at in a day, raise `ask_above` or set `once = false`. The guard then still asks if the same amount was already refunded and it can't tell the two apart, or if anything was already refunded for the same claim.
 - **One more thing that has to run.** If it stops, no refund goes out until it is back. None is lost or doubled.
-- **Lookups go through it too.** They are passed on without a check.
+- **Lookups go through it too.** A payment, its refunds and the list of refunds are passed on without a check. Anything else, such as a list of all your payments, is refused.
 
 **It isn't worth it** if you refund only whole payments, or a few a week that a person looks at anyway.
 
@@ -222,6 +222,7 @@ And this is what can annoy people:
 
 - **It stops or loses power.** Your agent gets no answer, and nothing goes out. After a start it goes on where it was: it writes down each refund before it sends it.
 - **It loses its data.** Restore the last copy, see [Look after it](TEAM.md#look-after-it). A refund that was sent since then is found on the company's list. If the list doesn't show it yet and the same refund is sent again within a day, it has the same key as before.
+- **It can't write its records**, because the disk is full or the file is damaged. It says so, holds everything, and `/healthz` answers with 503.
 - **The company refuses the key.** The start says so. No refund goes out.
 
 ## Test it together with your agent

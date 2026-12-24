@@ -1,4 +1,5 @@
-# Settings for ForkOdds. Every setting is explained in docs/SETTINGS.md.
+# Settings for ForkOdds. Every setting is explained here:
+# https://github.com/prasukdurugkar/forkodds/blob/main/docs/SETTINGS.md
 # Run the test with: forkodds test
 
 [job]

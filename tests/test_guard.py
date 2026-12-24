@@ -827,3 +827,44 @@ def test_mistakes_in_the_rules_are_explained(tmp_path: Path, text: str, problem:
 def test_the_real_key_must_be_there(shop: Shop) -> None:
     with pytest.raises(WorldError, match=shop.guard.company.key_names[0]):
         read_keys(shop.guard.company, {})
+
+
+def test_one_claim_is_paid_once_even_if_equal_refunds_are_fine(shop: Shop) -> None:
+    set_rules(shop, once=False)
+    assert shop.refund(amount=1000, **with_claim(shop, "Ticket-2")).status == 200
+    held(shop, shop.refund(amount=1100, **with_claim(shop, "ticket-2")))
+    assert "Ticket-2" in shop.ledger.latest()[0].why or "ticket-2" in shop.ledger.latest()[0].why
+    held(shop, shop.refund(amount=1200, **with_claim(shop, "TICKET-2")))
+    assert (shop.creates, shop.back()) == (1, 1000)
+
+
+def test_a_repeat_hears_about_the_refund_that_went_out(shop: Shop) -> None:
+    first = shop.refund(**with_claim(shop, "a"))
+    held(shop, shop.refund(**with_claim(shop, "b")))
+    again = shop.refund()
+    assert (again.status, did(again)) == (200, "repeat")
+    assert again.body["id"] == first.body["id"]
+
+
+def test_the_agents_version_of_stripe_is_kept() -> None:
+    shop = Shop("stripe")
+    seen: list[Call] = []
+    send = shop.guard._send
+    shop.guard._send = lambda call: seen.append(call) or send(call)  # type: ignore[func-returns-value]
+    assert shop.refund(headers={"stripe-version": "2025-01-27.acacia"}).status == 200
+    create = next(call for call in seen if call.method == "POST")
+    assert create.headers["Stripe-Version"] == "2025-01-27.acacia"
+    assert b"Version" not in create.body
+
+
+def test_a_key_that_was_used_for_something_else_proves_nothing(shop: Shop) -> None:
+    def send(call: Call) -> Answer | None:
+        if call.method != "POST":
+            return shop.send(call)
+        text = "Keys for idempotency can only be used with the same request."
+        return Answer(400, {"error": {"message": text, "type": "idempotency_error"}})
+
+    shop.guard._send = send
+    answer = shop.refund()
+    assert "didn't move" not in json.dumps(answer.body)
+    assert shop.ledger.latest()[0].state not in ("failed", "refused")

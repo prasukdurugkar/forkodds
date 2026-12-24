@@ -5,6 +5,7 @@ import type { Part } from "./markdown";
 /** What people look for most. The search offers these before a word is typed. */
 export const IDEAS = [
   "quickstart",
+  "scan",
   "Stripe",
   "Razorpay",
   "Shopify",

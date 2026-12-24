@@ -102,8 +102,11 @@ def test_fewer_run_at_the_same_time_after_a_complaint() -> None:
             raise busy(0.01)
         return "fine"
 
+    began = time.monotonic()
     with ThreadPoolExecutor(12) as pool:
         answers = list(pool.map(lambda _: pace.send(attempt), range(60)))
+    # Twelve that are refused at once are one complaint, and not a reason to wait a minute.
+    assert time.monotonic() - began < 40
     assert answers == ["fine"] * 60
     assert most > 3
     assert refused < 60

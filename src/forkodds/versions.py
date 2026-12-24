@@ -37,6 +37,9 @@ class Comparison:
 
 def compare(before: Mapping[str, Any], after: Mapping[str, Any]) -> Comparison:
     """Takes two reports as they are saved in JSON."""
+    if bool(before.get("stress")) != bool(after.get("stress")):
+        reason = "Only one of the two tests used --stress, so they can't be compared."
+        return Comparison("unclear", (reason,), False)
     changes = [_disasters(before, after), _losses(before, after)]
     kinds = {change for change, _ in changes}
     change: Change = "worse" if "worse" in kinds else "better" if "better" in kinds else "unclear"
@@ -90,8 +93,12 @@ def _disasters(before: Mapping[str, Any], after: Mapping[str, Any]) -> tuple[Cha
         )
         chance = 0.0 if apart else 1.0
     else:
-        # The ranges are close to even on a log scale, and 3.92 standard errors wide.
-        spread = math.hypot(*(_width(report) / 3.92 for report in (before, after)))
+        # A range can reach much further to one side, so the sides that face each other count. On a
+        # log scale, each is 1.96 standard errors wide.
+        low, high = sorted((before, after), key=lambda report: float(report["odds"]))
+        up = math.log(low["range"]["high"] / low["odds"])
+        down = math.log(high["odds"] / high["range"]["low"]) if high["range"]["low"] else math.inf
+        spread = math.hypot(up, down) / 1.96
         distance = abs(math.log(after["odds"] / before["odds"]))
         chance = 2 * float(norm.sf(distance / spread)) if spread else 1
     if chance >= SURE or before["odds"] == after["odds"]:
@@ -145,11 +152,6 @@ def _higher(hits: int, runs: int, new_hits: int, new_runs: int) -> bool:
     hits, new_hits = min(hits, runs), min(new_hits, new_runs)
     table = np.array([[hits, runs - hits], [new_hits, new_runs - new_hits]])
     return new_hits / new_runs > hits / runs and float(fisher_exact(table).pvalue) < SURE
-
-
-def _width(report: Mapping[str, Any]) -> float:
-    low, high = report["range"]["low"], report["range"]["high"]
-    return math.log(high / low) if low > 0 else math.inf
 
 
 def _odds(report: Mapping[str, Any]) -> str:

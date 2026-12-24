@@ -59,6 +59,11 @@ def a_or_an(thing: str) -> str:
     return f"{'an' if thing[0] in 'aeiou' else 'a'} {thing}"
 
 
+def several(count: int, thing: str) -> str:
+    """Write "1 run was" or "7 runs were"."""
+    return f"{count:,} {thing} was" if count == 1 else f"{count:,} {thing}s were"
+
+
 def money(amount: float, unit: str) -> str:
     if unit == "$":
         if amount == 0:

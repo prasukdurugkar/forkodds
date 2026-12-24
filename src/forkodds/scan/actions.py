@@ -5,15 +5,27 @@ order that is cancelled already, may be repeated.
 """
 
 import re
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from forkodds.scan.code import Call, File, Function
+from forkodds.scan.code import (
+    KEY_NAME,
+    KEYED,
+    Again,
+    Call,
+    File,
+    Function,
+    Given,
+    Part,
+    without_texts,
+)
 
-Key = Literal["none", "fixed", "random", "given"]
+Key = Literal["none", "fixed", "random", "given", "elsewhere"]
 """- fixed: made in the code, and the same for each try, as far as the scan can tell.
 - random: a new one each time this function runs.
 - given: exactly what whoever calls the function gave, which may be the AI.
+- elsewhere: a part of the inputs comes from code that we can't see, and may hold a key.
 """
 
 
@@ -96,8 +108,8 @@ HARMLESS = {
     "completion", "completions",
     "embed", "embedding", "embeddings", "generate", "graphql", "rpc", "classify", "summarize",
     "ask", "stream", "test", "webhook", "history", "analyze", "extract", "transcribe", "confirm",
-    "record", "log", "print", "qr", "simulate", "form", "intent", "link", "links",
-    "method", "methods", "model", "models",
+    "record", "log", "logging", "progress", "print", "qr", "simulate", "form", "intent", "link",
+    "links", "method", "methods", "model", "models",
     "ai", "openai", "anthropic", "claude", "gemini", "prompt", "agent", "agents", "sort", "sorted",
 }  # fmt: skip
 """Words that say that a second call does no harm, or that it is about something else."""
@@ -113,40 +125,36 @@ SENDING = {"send", "create", "make", "place", "submit", "issue", "pay", "refund"
            "transfer", "withdraw", "reserve", "schedule", "post", "add", "new", "process", "order",
            "purchase", "buy", "payout", "execute", "initiate", "start"}  # fmt: skip
 
-KEY_NAME = (
-    r"paypal-request-id|idempoten\w*|client_?token|client_?request_?id|client_?msg_?id|"
-    r"\brequest_?id|"
-    r"request_?token|sender_?batch_?id|external_?id|"
-    r"(?:client|merchant)_?(?:order|trade)_?(?:id|no)|confirmation_?id"
-)
-KEYED = re.compile(KEY_NAME, re.IGNORECASE)
 PASSED_ON = re.compile(
     rf"""[(,]\s*(?:\w+\.)*(?:\w*(?:{KEY_NAME})|(?:\w*[a-z_])?(?:request|batch|dedupe?)_?id)\s*(?=[,)])""",
     re.IGNORECASE,
 )
 """An input without a name, such as post(address, body, requestId)."""
-SETTINGS = re.compile(
-    r"[,(]\s*(?:\.\.\.|\*\*)?((?:\w*_)?(?:opts?|options|config))\s*,?\s*\)\s*$", re.I
-)
+SETTINGS = re.compile(r"[,(]\s*(?:\.\.\.|\*\*)?(\w*(?:opts?|options|config))\s*,?\s*\)\s*$", re.I)
 """The last input holds settings that come from somewhere else, and one of them may be a key."""
 KEY = re.compile(
     rf"""(?:{KEY_NAME})[\w-]*["'`\]]*\s*(?:=(?!=)|:(?!:))\s*(?P<value>[^,;\n]+)""", re.IGNORECASE
 )
 RECEIPT = re.compile(r"""\breceipt["']?\s*[:=]\s*(?P<value>[^,;\n}]+)""")
 RANDOM = re.compile(
-    r"uuid4|uuid1|uuidv[147]|uuid\(\)|uuid\.v[147]|randomUUID|nanoid|token_hex|token_urlsafe|"
-    r"\brandom|urandom|\btime\.time|\btime\(\)|Date\.now|new Date|\.now\(|utcnow|\bulid|\bcuid|"
-    r"monotonic|perf_counter",
+    r"uuid[1467]\b|uuidv[1467]\b|uuid\(\)|uuid\.v[1467]\b|randomUUID|nanoid\(|token_hex|"
+    r"token_urlsafe|\brandom\w*[.(]|urandom|\btime\.time|\btime\(\)|Date\.now|"
+    r"new Date(?:\(\)|\b(?!\())|"
+    r"\.now\(|utcnow|\b(?:ulid|cuid2?|createId)\(|\bulid\.new|monotonic|perf_counter",
     re.IGNORECASE,
 )
-BRACES = re.compile(r"\{([^{}]*)\}")
-FALLBACK = re.compile(r"\bor\b|\|\||\?\?|\bif\b|\?")
+TODAY = re.compile(
+    r"\b[\w.]*\.(?:now|utcnow|today)\([^()]*\)\.(?:date\(\)|strftime\((?![^)]*%[HMSfcXs])[^)]*\))"
+)
+"""The same for a whole day."""
+FALLBACK = re.compile(r"\bor\b|\|\||\?(?!\.)|\bif\b")
+NOTHING = re.compile(r"^(?:None|null|undefined|\"\"|''|``|)$")
 OWN_LIST = re.compile(
-    r"already|duplicate|dedup|first_?time|on conflict|insert or ignore|get_or_create|"
-    r"\bprocessed\b|\bseen\b|setnx|nx=True",
+    r"already|duplicate|dedup|first_?time|get_or_create|\bprocessed\b|\bseen\b|setnx|nx=True",
     re.IGNORECASE,
 )
 """Words of code that keeps its own list of what was done."""
+OWN_TABLE = re.compile(r"on conflict|insert or ignore", re.IGNORECASE)
 
 
 def in_order(text: str) -> list[str]:
@@ -158,17 +166,14 @@ def words(text: str) -> set[str]:
 
 
 def read_action(call: Call, function: Function, file: File) -> Action | None:
-    if match := STRIPE_CALL.search(call.name):
-        kind = match[1].lower().replace("_", "")
-        if "stripe" not in file.uses and "stripe" not in call.name.lower():
-            return None
-        if kind == "paymentintent" and not re.search(r"\bconfirm\b", call.source):
-            return None  # Nobody pays before it is confirmed.
-        if kind == "refund" and not re.search(r"\bamount\b|\*\*|\.\.\.", call.source):
-            return None if _plain_inputs(call) else STRIPE[kind]  # Stripe refuses a second one.
-        return STRIPE[kind]
-    if "razorpay" in file.uses and re.search(r"\bpayments?\.refund$|\brefund\.create$", call.name):
-        return RAZORPAY_REFUND
+    company = _company(call, file)
+    if company in ("razorpay", "razorpay?") and RAZORPAY_CALL.search(call.name):
+        return _razorpay(call, function, file)
+    if company in ("stripe", "stripe?") and (match := STRIPE_CALL.search(call.name)):
+        action = _stripe(match[1].lower().replace("_", ""), call, function, file)
+        return replace(action, guessed=True) if action and company == "stripe?" else action
+    if "notifications/" in call.source:
+        return None  # MCP's way to tell a program how far a tool is. No person gets it.
     if call.last == "create" and re.search(r"\bmessages\.create$", call.name):
         to = {"to", "from_", "from", "body"} & call.named.keys()
         return MESSAGE if len(to) > 1 else None  # Twilio's, and not a model's.
@@ -181,6 +186,57 @@ def read_action(call: Call, function: Function, file: File) -> Action | None:
         if CHECKOUT.search(near):
             return replace(OPEN_ORDER, guessed=found.guessed)
     return found
+
+
+RAZORPAY_CALL = re.compile(r"\bpayments?\.refund$|\brefunds?\.create$")
+SOME_CLIENT = {"client", "_client", "api", "sc", "gateway"}
+
+
+def _company(call: Call, file: File) -> str:
+    """Whose library this is. With a question mark if only the names say so."""
+    steps = [step for step in call.name.split(".") if step not in ("self", "this")]
+    if len(steps) < 2:
+        return ""
+    before = steps[:-2]
+    for step in before or steps[:1]:
+        if owner := file.owners.get(step):
+            return owner
+        if before and "stripe" in step.lower():
+            return "stripe"
+        if before and re.search("razorpay|rzp", step, re.IGNORECASE):
+            return "razorpay"
+    if not before:
+        return ""
+    if "razorpay" in file.uses and RAZORPAY_CALL.search(call.name):
+        return "razorpay" if steps[-1] == "refund" or before[-1] in SOME_CLIENT else "razorpay?"
+    if "stripe" in file.uses and (before[-1] == "v1" or before[-1] in SOME_CLIENT):
+        return "stripe" if before[-1] == "v1" else "stripe?"
+    return ""
+
+
+def _stripe(kind: str, call: Call, function: Function, file: File) -> Action | None:
+    inputs = resolved(call, function, file)
+    unseen = [part for part in inputs.parts if part.place in ("", "0", "*", "params")]
+    values = {name.removeprefix("params."): value for name, value in inputs.values.items()}
+    if kind == "paymentintent":
+        confirmed = values.get("confirm", "")
+        if NOTHING.match(confirmed) or confirmed in ("False", "false"):
+            return None  # Nobody pays before it is confirmed.
+        return replace(STRIPE[kind], guessed=confirmed not in ("True", "true"))
+    if kind == "refund" and NOTHING.match(values.get("amount", "")):
+        # Without an amount it is the whole payment, and Stripe refuses a second one.
+        return replace(STRIPE[kind], guessed=True) if unseen else None
+    return STRIPE[kind]
+
+
+def _razorpay(call: Call, function: Function, file: File) -> Action | None:
+    inputs = resolved(call, function, file)
+    data = "0" if call.last == "create" else "1"
+    unseen = [part for part in inputs.parts if part.place in ("", data, "*", "data")]
+    amount = inputs.values.get("amount", inputs.values.get("data.amount", ""))
+    if NOTHING.match(amount) and not unseen:
+        return None  # The whole payment. Razorpay refuses a second one.
+    return RAZORPAY_REFUND
 
 
 INSERTS = re.compile(r"\binsert\s+into\s+[\"`\[]?(?:\w+\.)?(\w+)", re.IGNORECASE)
@@ -252,11 +308,6 @@ def _by_words(said: list[str]) -> Action | None:
     return next((action for known, action in NAMED if known & set(main)), None)
 
 
-def _plain_inputs(call: Call) -> bool:
-    """All inputs are written out in the call, so a missing one is really missing."""
-    return bool(call.named)
-
-
 def _posted(call: Call, function: Function) -> Action | None:
     if not POSTS.search(call.name):
         return None
@@ -308,13 +359,116 @@ def _address(call: Call, function: Function) -> str:
     return "".join(re.findall(r"""["'`]([^"'`]*)["'`]""", given))
 
 
-def read_key(call: Call, function: Function, since: int = 0) -> Key:
-    """What key the call has. One that was made before line ``since`` is the same for each try
-    after it."""
+HOLDERS = ("options", "headers", "params", "data", "extra_headers")
+"""Inputs with other inputs in them."""
+
+
+def resolved(call: Call, function: Function, file: File) -> Given:
+    """All inputs of the call, also those that were put into a name before."""
+    found = Given(dict(call.given.values))
+    waiting = [(part, 0) for part in call.given.parts]
+    for name in HOLDERS:
+        if name in found.values and not any(n.startswith(f"{name}.") for n in found.values):
+            waiting.append((Part(name, found.values[name]), 0))
+    while waiting:
+        part, depth = waiting.pop()
+        name = re.sub(r"^(?:self|this)\.", "", part.code)
+        known = None
+        if depth < 4 and part.code not in function.inputs:
+            known = function.objects.get(name) or file.outer.objects.get(name)
+        if known:
+            inside = Given()
+            inside.add(known, part.place)
+            for key, value in inside.values.items():
+                found.values.setdefault(key, value)
+            waiting += [(more, depth + 1) for more in inside.parts]
+        elif re.search(r"[A-Za-z_$]", without_texts(part.code)) and not NOTHING.match(part.code):
+            found.parts.append(part)
+    return found
+
+
+Find = Callable[[str], Function | None]
+
+
+@dataclass(frozen=True)
+class Scope:
+    """Where a value is used."""
+
+    function: Function
+    file: File
+    find: Find = field(default=lambda name: None)
+    """The function in the project that a name means."""
+    since: int = 0
+    """What was made before this line is the same for each try after it."""
+    counters: frozenset[str] = frozenset()
+
+
+def read_key(call: Call, scope: Scope, company: str = "", again: Again | None = None) -> Key:
+    """What key the call has. If it is tried again, the key has to be the same each time."""
+    if again:
+        scope = replace(scope, since=again.line, counters=again.counters)
+    if company == "stripe":
+        return _own_key(call, scope, STRIPE_KEY, ("0", "params"))
+    if company == "razorpay":
+        first = () if call.last == "create" else ("0",)
+        return _own_key(call, scope, RAZORPAY_KEY, first)
+    return _some_key(call, scope)
+
+
+STRIPE_KEY = re.compile(r"(?:^|\.)idempotency_?key$", re.IGNORECASE)
+RAZORPAY_KEY = re.compile(r"(?:^|\.)(?:x-refund-idempotency|receipt)$", re.IGNORECASE)
+ONLY_NOTES = re.compile(r"^(?:params\.|data\.)?(?:metadata|notes)\.")
+MONEY_NAME = re.compile(r"amount|paise|cents|total|price|sum$", re.IGNORECASE)
+
+
+def _own_key(call: Call, scope: Scope, name: re.Pattern[str], without: tuple[str, ...]) -> Key:
+    """The key in the one place where the company looks for it."""
+    inputs = resolved(call, scope.function, scope.file)
+    values = [
+        value
+        for place, value in inputs.values.items()
+        if name.search(place) and not ONLY_NOTES.match(place) and not NOTHING.match(value)
+    ]
+    if values:
+        return _best([_kind(value, scope) for value in values])
+    for part in inputs.parts:
+        if part.place in without or MONEY_NAME.search(part.code):
+            continue
+        return _from_helper(part.code, scope)
+    return "none"
+
+
+def _best(kinds: list[Key]) -> Key:
+    return next((kind for kind in kinds if kind not in ("random", "none")), kinds[0])
+
+
+def _from_helper(code: str, scope: Scope) -> Key:
+    """Inputs that come from a function, such as **with_key(ticket)."""
+    match = re.match(r"(?:await\s+)?([\w.$]+)\(", code)
+    helper = scope.find(match[1].rsplit(".", 1)[-1]) if match else None
+    if helper and (found := KEY.search(helper.source)):
+        if _kind(found["value"], replace(scope, function=helper)) == "random":
+            return "random"
+        return "fixed"
+    return "elsewhere"
+
+
+def _some_key(call: Call, scope: Scope) -> Key:
+    """Anything that looks like a key, for services that we don't know."""
+    function = scope.function
+    inputs = resolved(call, function, scope.file)
+    named = {
+        place: value
+        for place, value in inputs.values.items()
+        if KEYED.search(place.rsplit(".", 1)[-1])
+    }
+    if named:
+        values = [value for value in named.values() if not NOTHING.match(value)]
+        return _best([_kind(value, scope) for value in values]) if values else "none"
     match = KEY.search(call.source) or RECEIPT.search(call.source)
     if match is None:
         if KEYED.search(call.source) or PASSED_ON.search(call.source):
-            return "given"  # Also a JavaScript shorthand, such as { idempotencyKey }.
+            return "given"
         passes = set(re.findall(r"[A-Za-z_]\w*", " ".join((call.source, *call.named.values()))))
         for found in KEY.finditer(function.source):
             before = function.source[: found.start()].rsplit("\n", 1)[-1]
@@ -324,25 +478,68 @@ def read_key(call: Call, function: Function, since: int = 0) -> Key:
                 break
         else:
             settings = SETTINGS.search(call.source)
-            ours = settings and any(name == settings[1] for name, _, _ in function.made)
-            return "given" if settings and not ours else "none"
-    return _kind(match["value"], function, since)
+            if settings and any(part.code == settings[1] for part in inputs.parts):
+                return "elsewhere"
+            return "none"
+    return _kind(match["value"], scope)
 
 
-def _kind(value: str, function: Function, since: int, depth: int = 0) -> Key:
-    if RANDOM.search(value):
-        return "given" if FALLBACK.search(value) else "random"
-    # Of a text, only what is filled into it matters.
-    code = re.sub(
-        r"""(["'`])((?:(?!\1).)*)\1""", lambda text: f" {' '.join(BRACES.findall(text[2]))} ", value
-    )
-    names = re.findall(r"[A-Za-z_$][\w$]*", code)
-    if depth < 3:
-        for name, line, made in reversed(function.made):
-            if name in names and _kind(made, function, since, depth + 1) == "random":
-                return "fixed" if since and line < since else "random"
-    return "given" if value.strip("{}() ") in function.inputs else "fixed"
+NAMES = re.compile(r"(?<![\w$.])(?:(?:self|this)\.)?([A-Za-z_$][\w$]*)(\s*\()?")
+
+
+def _kind(value: str, scope: Scope, depth: int = 0) -> Key:
+    code = TODAY.sub("", without_texts(value))  # Of a text, only what is filled into it matters.
+    if RANDOM.search(code):
+        return "given" if FALLBACK.search(code) else "random"
+    function = scope.function
+    names = {match[1]: bool(match[2]) for match in NAMES.finditer(code)}
+    if names.keys() & scope.counters:
+        return "random"
+    if value.strip("{}() ") in function.inputs:
+        return "given"
+    for name, called in names.items() if depth < 3 else ():
+        if name in function.inputs:
+            continue
+        made = [
+            (line, code)
+            for known, line, code in function.made
+            if known == name and not NOTHING.match(code)
+        ]
+        kinds = [_kind(code, scope, depth + 1) for _, code in made]
+        whole = [
+            _kind(c, scope, depth + 1) for _, c in made if re.search(rf"\b{re.escape(name)}\b", c)
+        ]
+        if kinds and (all(kind == "random" for kind in kinds) or "random" in whole):
+            # A new one, unless it is only made when none was stored.
+            early = scope.since and all(line < scope.since for line, _ in made)
+            return "fixed" if early else "random"
+        helper = scope.find(name) if called and not made else None
+        if helper and helper is not function and helper.returns:
+            inside = replace(scope, function=helper, since=0, counters=frozenset())
+            if all(_kind(made, inside, depth + 1) == "random" for made in helper.returns):
+                chosen = FALLBACK.search(code) and names.keys() & set(function.inputs)
+                return "given" if chosen else "random"  # Such as request_id or new_id().
+    return "fixed"
+
+
+def uses_it_up(function: Function) -> bool:
+    """Stops when a basket is empty, and empties it after the order."""
+    source = function.source
+    for match in NEEDS_IT.finditer(source):
+        name = re.escape(match[1] or match[2])
+        emptied = rf"(?<![\w.]){name}(?:\s*=\s*(?:\[\]|\{{\}}|None\b|null\b)|\.clear\(\))"
+        if re.search(emptied, source[match.end() :]):
+            return True
+    return False
+
+
+NEEDS_IT = re.compile(
+    r"\bif\s+not\s+([\w.]+)\s*:\s*(?:return|raise)\b|"
+    r"\bif\s*\(\s*!\s*([\w.]+?)(?:\??\.length)?\s*\)\s*\{?\s*(?:return|throw)\b"
+)
 
 
 def keeps_a_list(function: Function) -> bool:
-    return bool(OWN_LIST.search(function.source))
+    return bool(
+        OWN_LIST.search(without_texts(function.source)) or OWN_TABLE.search(function.source)
+    )

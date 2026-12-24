@@ -10,7 +10,7 @@ ForkOdds uses the file to build a pretend copy of your systems, and your agent w
 |---|---|
 | `name` | The project's name in reports and on the dashboard |
 | `disaster` | What goes wrong, in words: `"₹1,000 is lost to wrong refunds"` |
-| `limit` | A run is a disaster once this much harm is done |
+| `limit` | A run is a disaster once this much harm is done. With a ready-made system, that is a number of customers, and no more than there are |
 | `tools` | Your agent's tool list. OpenAI, Anthropic, MCP (`tools/list`) and OpenAPI files work |
 | `task` | The first message your agent gets. `{cases}` becomes the list of case ids. Only leave `{cases}` out if a tool lists them |
 | `instructions` | A text file with your AI's instructions. Only needed when ForkOdds runs the conversation |
@@ -41,7 +41,7 @@ Every tool in the list needs a section that says what it does.
 | `amount` | The input that says how much. Leave it out for actions that are simply done or not |
 | `right` | The case field with the right total. Doing more than this is a loss. For actions without an amount, it is how many times: 0 or 1 |
 | `cost` | What one wrong action costs, when there is no `amount`. A number, or a case field that holds one |
-| `reference` | An input that stops the same action from happening twice, such as an idempotency key. Tools that only look something up by it can name it too |
+| `reference` | An input that stops the same action from happening twice, such as an idempotency key. The same request with the same reference gets the first answer again, and another request with it is refused, as at Stripe and Razorpay. Tools that only look something up by it can name it too |
 | `reply` | What the tool says when it works. `$case` and `$amount` are filled in |
 | `nothing` | What a check says when it finds nothing |
 | `no_answer` | How often a call times out: `0.02` is 2 in 100 |
@@ -54,7 +54,7 @@ Every tool in the list needs a section that says what it does.
 
 ## [[cases]]
 
-Example cases for each run. Use a few typical ones, and include some that deserve no action. Each needs an `id`, the fields that `shows` names, and a number for every `right`.
+Example cases for each run. Use a few typical ones, and include some that deserve no action. With a ready-made system, such as `world = "stripe"`, every case needs at least 1. There, only the [support desk](SUPPORT.md) has customers who should get nothing. Each needs an `id`, the fields that `shows` names, and a number for every `right`.
 
 ```toml
 [[cases]]
@@ -86,8 +86,8 @@ Choose one. [AGENTS.md](AGENTS.md) explains each.
 | `effort`, `temperature` | `ai` | How much Claude thinks (`"low"`), and variation for other models (0.7) |
 | `max_replies` | all | A run is stopped after this many AI replies (80) |
 | `name` | the others | What reports call it |
-| `prices` | the others | Dollars for a million tokens: `{ read = 0.1, write = 0.5, cached = 0.01 }`, or a Claude model's name. Needed for `max_dollars` |
-| `environment` | `start` | Extra environment variables. `{api_url}`, `{tools_url}` and `{mcp_url}` are filled in, and so are `{api_host}`, `{api_port}` and `{api_token}` |
+| `prices` | the others, and `ai` with a `url` | Dollars for a million tokens: `{ read = 0.1, write = 0.5, cached = 0.01 }`, or a Claude model's name. Needed for `max_dollars` |
+| `environment` | `start` | Extra environment variables. `{api_url}`, `{tools_url}` and `{mcp_url}` are filled in, and so are `{api_host}`, `{api_port}`, `{api_token}`, `{openai_url}`, `{anthropic_url}` and `{task}` |
 | `own_tools` | the others | Tools that never leave your agent, such as a note to itself. Not for tools that change something |
 | `own_answers` | the others | Parts of what your agent tells its AI when it refuses a call by itself. At least 8 letters each |
 | `folder` | `start` | Where the command runs |
@@ -105,7 +105,7 @@ Each except `most_undone` is also an option of `forkodds test`, which wins over 
 | `max_dollars` | No AI request is sent after this is spent (1). Needs known prices |
 | `max_tokens` | The same, when prices aren't known. **There is no limit without one of these two**, and the report then says so |
 | `runs` | Ordinary runs (100) |
-| `forks`, `repeats` | Forked runs in each stage (100), and separate estimates (10, at least 5). `repeats = 0` only counts |
+| `forks`, `repeats` | Forked runs in each stage (100, at least 10), and separate estimates (10, at least 5). `repeats = 0` only counts |
 | `runs_a_day` | How often your agent runs in real life, to say what the odds mean (100) |
 | `most_undone` | The share of ordinary runs that may leave work undone in a test that passes (0.1). Raise it if that is normal for your agent |
 | `failure_runs` | How often each saved failure is played again (10) |

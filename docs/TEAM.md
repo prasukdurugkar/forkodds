@@ -56,7 +56,7 @@ ForkOdds sends no email. Inviting somebody gives you a link to send them. Removi
 | Back up | `forkodds team --back-up copy.db`. Works while it runs |
 | Restore | Stop it, then `forkodds team --restore copy.db`. What was there before is kept in the same folder |
 | The only admin lost their password | `forkodds team --new-link their@email`, on the server |
-| Check that it is alive | `GET /healthz` |
+| Check that it is alive | `GET /healthz`. It answers with 503 if the database can't be read or written |
 | Update | Get the new version and run `docker compose up -d --build` |
 
 If you chose another data folder, add `--data` and its name.

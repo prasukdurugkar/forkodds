@@ -24,6 +24,7 @@ from forkodds.worlds.payments import (
     Refund,
     Refused,
     Shop,
+    part_of,
     tools_from,
 )
 
@@ -156,8 +157,8 @@ client.post("/v1/payouts", payout, headers={"X-Payout-Idempotency": key})"""
         if contact := arguments.get("contact_id"):
             items = [i for i in items if self.contact(i["fund_account_id"]) == contact]
         items = [i for i in items if i["created_at"] >= int(arguments.get("from") or 0)]
-        skip, count = int(arguments.get("skip") or 0), int(arguments.get("count") or 10)
-        items = items[skip : skip + min(count, 100)]
+        skip, count = part_of(arguments)
+        items = items[skip : skip + count]
         return {"entity": "collection", "count": len(items), "items": items}
 
     def contact(self, account: str) -> str:
@@ -198,6 +199,8 @@ client.post("/v1/payouts", payout, headers={"X-Payout-Idempotency": key})"""
             raise self.refuse("bad key")
         if len(str(more.get("reference_id") or "")) > 40:
             raise Refused("The reference id may not be greater than 40 characters.")
+        if amount < 100:
+            raise Refused("The amount must be at least 100 paise.")
         return self.send(fund_account_id, int(amount), idempotency_key, more)
 
     def refuse(self, why: str, key: str = "") -> Refused:

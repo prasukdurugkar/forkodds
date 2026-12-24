@@ -55,7 +55,7 @@ If PowerShell then says that `running scripts is disabled on this system`, you d
 
 **Why:** `forkodds init` and `forkodds new` never overwrite a file.
 
-**What to do:** change the file you have, or delete it first. To keep both, give the new one another name: `forkodds init --for stripe --file stripe.toml`.
+**What to do:** change the file you have, or delete it first. To keep both, give the new one another name: `forkodds init --for stripe --file stripe.toml`. Then test it with `forkodds test stripe.toml`.
 
 ### ... is not a setting. Did you mean ...?
 
@@ -89,7 +89,7 @@ The rest of the message comes from the AI's side.
 
 | It says | What to do |
 |---|---|
-| `401` | The key is wrong or was deleted. Check `FORKODDS_CLAUDE_KEY`, or `FORKODDS_SERVER_KEY` for OpenAI and others |
+| `401` | The key isn't set, is wrong or was deleted. [Set it](../README.md#your-claude-key), and open a new terminal. Check `FORKODDS_CLAUDE_KEY`, or `FORKODDS_SERVER_KEY` for OpenAI and others |
 | `404` | Check the name of the model, and the address |
 | `insufficient_quota` | Your OpenAI account has no money left |
 | `no answer from ...` | Check the address in `--url`, `openai_url` or `anthropic_url`, and that the server runs |
@@ -120,6 +120,8 @@ On Windows, write `npx.cmd` instead of `npx`. Windows doesn't find `npx` when an
 ### ModuleNotFoundError: ... (It ran with ...)
 
 **Why:** ForkOdds started your agent with a Python that doesn't have its packages. The message says which Python that was.
+
+For an agent in Node.js, the message is `Cannot find package ...`. Run `npm install` in the agent's folder.
 
 **What to do:** install the package there, or name the right Python:
 

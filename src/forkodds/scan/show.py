@@ -5,6 +5,7 @@ import textwrap
 from collections.abc import Iterator
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
+from urllib.parse import quote
 
 from forkodds.scan import RULES, Finding, Scan
 from forkodds.words import GUIDES
@@ -36,6 +37,9 @@ def _lines(scan: Scan, everything: bool, width: int) -> Iterator[str]:
     if scan.unread:
         names = ", ".join(scan.unread[:3]) + (", …" if len(scan.unread) > 3 else "")
         yield f"Couldn't read {count(len(scan.unread), 'file')}: {names}"
+    if scan.partly:
+        names = ", ".join(scan.partly[:3]) + (", …" if len(scan.partly) > 3 else "")
+        yield f"Understood only a part of {count(len(scan.partly), 'file')}: {names}"
     yield ""
     yield headline(scan)
     shown = scan.findings if everything or not scan.to_fix else scan.to_fix
@@ -86,10 +90,19 @@ def as_markdown(scan: Scan) -> str:
     """For the summary of a pull request."""
     lines = [f"### ForkOdds scan: {headline(scan)}", ""]
     lines.append(f"{count(scan.read, 'file')} read. Nothing was started.")
+    if scan.unread:
+        names = ", ".join(_safe(name) for name in scan.unread[:10])
+        lines += ["", f"**Couldn't read {count(len(scan.unread), 'file')}:** {names}"]
+    if scan.partly:
+        names = ", ".join(_safe(name) for name in scan.partly[:10])
+        lines += ["", f"**Understood only a part of {count(len(scan.partly), 'file')}:** {names}"]
+    if scan.allowed:
+        lines += ["", f"{count(scan.allowed, 'line is', 'lines are')} marked with “forkodds: ok”."]
     for finding in scan.findings:
         what = "Fix" if finding.level == "fix" else "Worth a look"
         lines += ["", f"**{what}: {_safe(finding.title)}**"]
-        lines += [f"`{finding.file}:{finding.line}`", "", _safe(finding.text)]
+        file = finding.file.replace("`", "'")
+        lines += [f"`{file}:{finding.line}`", "", _safe(finding.text)]
         lines += ["", _safe(finding.fix)]
         if finding.code:
             lines += ["", "```", finding.code, "```"]
@@ -112,6 +125,7 @@ def as_data(scan: Scan) -> dict[str, Any]:
     return {
         "files": scan.read,
         "unread": list(scan.unread),
+        "partly": list(scan.partly),
         "allowed": scan.allowed,
         "findings": [_plain(finding) for finding in scan.findings],
         "tools": [
@@ -148,7 +162,7 @@ def as_sarif(scan: Scan) -> str:
             "locations": [
                 {
                     "physicalLocation": {
-                        "artifactLocation": {"uri": finding.file},
+                        "artifactLocation": {"uri": quote(finding.file)},
                         "region": {"startLine": finding.line},
                     }
                 }

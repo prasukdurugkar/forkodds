@@ -107,7 +107,9 @@ export function useAsk<T>(path: string) {
       const data = await ask<T>("GET", path);
       setState({ path, data });
     } catch (error) {
-      setState({ path, problem: (error as Error).message });
+      // What was loaded before is better than an empty page. The page says that it may be old.
+      const problem = (error as Error).message;
+      setState((old) => ({ path, data: old.path === path ? old.data : undefined, problem }));
     }
   }, [path]);
   useEffect(() => {

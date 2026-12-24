@@ -28,7 +28,7 @@ So if you write your own tool, **let it require a key, and say in its descriptio
 |---|---|---|---|
 | Is a key required? | No | **Yes** | **Yes** |
 | Can a full amount go out twice? | No, never more than was paid | **Yes. Nothing stops it** | No, never more than was paid |
-| A new key while the first is on its way | Refused | **Both are paid** | Both, if the order has enough left |
+| A new key while the first is on its way | Stripe refuses it. **Razorpay pays both**, if enough is left | **Both are paid** | Both, if the order has enough left |
 | How long a key is remembered | Stripe at least 24 hours. Razorpay doesn't say | A retry is safe for 7 days | 24 hours |
 
 **Both ask for a key, and that alone doesn't help.** If your code or your AI makes a new one for each try, every try counts as a new payment. Make the key from what is being paid, so that it is the same each time:

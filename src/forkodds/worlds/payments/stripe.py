@@ -107,6 +107,8 @@ stripe.Refund.create(
             if not payment:
                 raise Refused("One of the following params should be provided: payment_intent.")
             return self.create_refund(payment, **arguments)
+        if not payment and name != self.look:
+            raise Refused("You passed an empty string for 'id'.")
         for case in [payment] if payment else list(self.cases):
             self.seen(case)
         if name == self.look:

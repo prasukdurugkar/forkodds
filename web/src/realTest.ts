@@ -64,6 +64,9 @@ type Message =
   | { problem: string }
   | { status: Status };
 
+const LOCKED =
+  "This page belongs to an earlier start of ForkOdds. Open the address that your terminal shows now.";
+
 /** Talks to the small server that `forkodds serve` runs on this computer. */
 export function useRealTest() {
   const [status, setStatus] = useState<Status | null | "missing">(null);
@@ -90,6 +93,10 @@ export function useRealTest() {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
+      if (response.status === 403) {
+        change(() => ({ problem: LOCKED }));
+        return;
+      }
       for await (const message of messages(response)) {
         if ("progress" in message) {
           const { outcome, ...rest } = message.progress;

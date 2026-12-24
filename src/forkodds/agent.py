@@ -91,6 +91,11 @@ class ModelFailed(Exception):
     """The AI could not be reached, or gave an error instead of a reply."""
 
 
+def in_words(problem: Exception) -> str:
+    """Our own texts about a connection are for people. Other errors need their name and place."""
+    return str(problem) if type(problem) is ConnectionError else describe(problem)
+
+
 @dataclass
 class Run:
     """The AI's memory and its world at one moment. ``AgentProcess.fork`` copies both."""
@@ -186,7 +191,7 @@ class AgentProcess:
         except WorldError:
             raise  # A mistake in how the test is set up. Trying again would not help.
         except Exception as problem:
-            raise ModelFailed(describe(problem)) from problem
+            raise ModelFailed(in_words(problem)) from problem
         self._pay(reply.cost)
         state.turns += 1
         if reply.cut_short:

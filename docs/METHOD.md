@@ -42,7 +42,7 @@ The tests check these for the built-in worlds. For your own world, ForkOdds repl
 2. Otherwise it uses those runs, and up to 40 forked ones in each stage, to choose the danger levels.
 3. It makes the forked estimate with fresh randomness: 100 forks in each stage, repeated 10 times. The size is fixed before the first repeat starts, so that results cannot influence when it stops. If the spending limit is too low, each stage gets fewer forks.
 
-Choosing between the two answers by the number of disasters seen favours a high count slightly, because the ordinary answer is used only when many were seen. This matters only when the odds are near 1 in 10.
+Choosing between the two answers by the number of disasters seen favours a high count, because the ordinary answer is used only when many were seen. Near odds of 1 in 10, the headline is about 10% too high for that reason. Further away, it makes no difference that we could measure.
 
 **Runs that are cut short.** No request is sent once the spending limit is reached. Runs cut short by the limit or by an error are not a fair sample: long runs, and runs in trouble, are cut more often.
 
@@ -52,7 +52,7 @@ Choosing between the two answers by the number of disasters seen favours a high 
 - If an error cuts a forked repeat short, the estimate is shown, but the test can neither pass nor fail.
 - An error in the world itself stops the test.
 
-**When the two answers disagree.** If ordinary runs end in disaster clearly more often than the forks suggest, there may be a way to fail that the danger score does not see. The range then covers both answers. This cannot help when the ordinary runs missed that way too, so a pass relies on `at_risk` seeing the main ones.
+**When the two answers disagree.** If ordinary runs end in disaster clearly more often than the forks suggest, there may be a way to fail that the danger score does not see. The range then covers both answers. If only one ordinary run ended in disaster, the headline stays with the forks, because one bad run in 100 is most often bad luck and says little about odds such as 1 in 5,000. From two on, it is the share of the ordinary runs. This cannot help when the ordinary runs missed that way too, so a pass relies on `at_risk` seeing the main ones.
 
 ## Error ranges
 

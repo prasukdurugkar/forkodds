@@ -241,6 +241,10 @@ def _payment_id(given: str) -> str:
     return given
 
 
+VERSION = "Stripe-Version"
+"""The header that says in which shape the agent's library wants its answers."""
+
+
 class Stripe(Company):
     name = "Stripe"
     address = "https://api.stripe.com"
@@ -248,7 +252,7 @@ class Stripe(Company):
     remembers = 23 * 3600.0  # An hour less than Stripe promises.
     account_header = "Stripe-Account"
     key_header = "Idempotency-Key"
-    passed_on = ("Stripe-Version",)
+    passed_on = (VERSION,)
     lookups = (
         r"/v1/refunds",
         rf"/v1/refunds/{ID}",
@@ -288,6 +292,9 @@ class Stripe(Company):
         given.pop(f"metadata[{STAMP}]", None)
         amount = amount_from(given)
         claim = claim_from(given.get(f"metadata[{CLAIM}]"))
+        wanted = headers.get(VERSION.lower(), "")
+        if re.fullmatch(r"[\w.;= -]{1,80}", wanted):
+            given[VERSION] = wanted  # Kept, so that every try is the same request.
         return Asked(_payment_id(payment), amount, given, claim, self.account(headers))
 
     def find(self, payment: str) -> Call:
@@ -311,9 +318,11 @@ class Stripe(Company):
 
     def create(self, payment: str, amount: int, more: Mapping[str, Any], key: str) -> Call:
         kind = "payment_intent" if payment.startswith("pi_") else "charge"
+        more = dict(more)
+        version = more.pop(VERSION, "")
         form = {kind: payment, "amount": amount, **more, f"metadata[{STAMP}]": key}
         kind_of_body = "application/x-www-form-urlencoded"
-        headers = {"Idempotency-Key": key}
+        headers = {"Idempotency-Key": key} | ({VERSION: version} if version else {})
         return Call("POST", "/v1/refunds", "", urlencode(form).encode(), kind_of_body, headers)
 
     def stamp_of(self, refund: Mapping[str, Any]) -> str:

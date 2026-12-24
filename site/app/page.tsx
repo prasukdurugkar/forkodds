@@ -5,6 +5,7 @@ import { Guard } from "@/components/home/Guard";
 import { Hero } from "@/components/home/Hero";
 import { Miss } from "@/components/home/Miss";
 import { Report } from "@/components/home/Report";
+import { Scan } from "@/components/home/Scan";
 import { Setup } from "@/components/home/Setup";
 import { Steps } from "@/components/home/Steps";
 import { Story } from "@/components/home/Story";
@@ -16,6 +17,7 @@ export default function Home() {
       <Story />
       <Miss />
       <Steps />
+      <Scan />
       <Setup />
       <Fix />
       <Assistants />

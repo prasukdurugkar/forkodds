@@ -21,6 +21,7 @@ from forkodds.worlds.payments import (
     Refund,
     Refused,
     Shop,
+    part_of,
     tools_from,
 )
 
@@ -76,6 +77,8 @@ TOOLS = tools_from(
     "X-Refund-Idempotency",
     errors,
 )
+# Razorpay's own tool wants an amount. Its web address gives everything back without one.
+TOOLS = {**TOOLS, "create_refund": replace(TOOLS["create_refund"], may_leave_out=("amount",))}
 
 
 class Razorpay(PaymentCompany):
@@ -101,7 +104,7 @@ client.payment.refund(
 
     def respond(self, name: str, arguments: dict[str, Any]) -> Any:
         payment = arguments.get("payment_id", "")
-        if payment and payment not in self.cases:
+        if "payment_id" in arguments and payment not in self.cases:
             raise Refused("The id provided does not exist")
         if name == "create_refund":
             return self.create_refund(**arguments)
@@ -112,8 +115,8 @@ client.payment.refund(
             for case in [payment] if payment else list(self.cases):
                 self.seen(case)
             found = [r for r in reversed(self.refunds) if payment in ("", r.payment)]
-            skip, count = int(arguments.get("skip") or 0), int(arguments.get("count") or 10)
-            items = [self.shown(refund) for refund in found[skip : skip + min(count, 100)]]
+            skip, count = part_of(arguments)
+            items = [self.shown(refund) for refund in found[skip : skip + count]]
             return {"entity": "collection", "count": len(items), "items": items}
         for index, refund in enumerate(self.refunds):
             if _id(refund) == arguments["refund_id"] and payment in ("", refund.payment):
@@ -127,7 +130,13 @@ client.payment.refund(
     def create_refund(
         self, payment_id: str, amount: int | None = None, idempotency_key: str = "", **more: Any
     ) -> Any:
-        amount = self.left(payment_id) if amount is None else int(amount)
+        if amount is None:  # Everything that is left, or the same as in the first try.
+            tries = (r for r in (*self.refunds, *self.slow) if idempotency_key)
+            first = next((r for r in tries if r.key == idempotency_key), None)
+            amount = first.amount if first else self.left(payment_id)
+            if not amount:
+                raise Refused(f"{WHAT}The payment has been fully refunded already")
+        amount = int(amount)
         if amount < 100:
             raise self.refuse("small")
         if not all(c.isascii() and (c.isalnum() or c in "-_") for c in idempotency_key):

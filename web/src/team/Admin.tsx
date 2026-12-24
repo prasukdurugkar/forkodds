@@ -1,4 +1,4 @@
-import { useState, type SubmitEvent } from "react";
+import { useRef, useState, type SubmitEvent } from "react";
 import { Command } from "../Command.tsx";
 import { ask, useAsk, when, type Person, type Role, type Token } from "./api.ts";
 
@@ -8,10 +8,15 @@ const ROLES: Record<Role, string> = {
   viewer: "Viewer: reads results",
 };
 
-/** Run a change, show what went wrong, and refresh. */
+/** Run a change, show what went wrong, and refresh. A second click while it runs does nothing. */
 export function useChange(reload: () => Promise<void>) {
   const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const change = async <T,>(work: () => Promise<T>): Promise<T | null> => {
+    if (running.current) return null;
+    running.current = true;
+    setBusy(true);
     setProblem("");
     try {
       const result = await work();
@@ -20,14 +25,23 @@ export function useChange(reload: () => Promise<void>) {
     } catch (error) {
       setProblem((error as Error).message);
       return null;
+    } finally {
+      running.current = false;
+      setBusy(false);
     }
   };
-  return { change, problem: problem && <p className="problem" role="alert">{problem}</p> };
+  return { change, busy, problem: problem && <p className="problem" role="alert">{problem}</p> };
+}
+
+/** Shown above data that was loaded earlier, when loading it again failed. */
+export function Old({ problem }: { problem?: string }) {
+  if (!problem) return null;
+  return <p className="problem" role="alert">{problem} What you see here may be out of date.</p>;
 }
 
 export function Tokens({ person }: { person: Person }) {
   const { data, problem, reload } = useAsk<Token[]>("/tokens");
-  const { change, problem: failed } = useChange(reload);
+  const { change, busy, problem: failed } = useChange(reload);
   const [made, setMade] = useState("");
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -39,7 +53,7 @@ export function Tokens({ person }: { person: Person }) {
       form.reset();
     }
   };
-  if (problem) return <p role="alert">{problem}</p>;
+  if (problem && !data) return <p role="alert">{problem}</p>;
   return (
     <>
       <h1>Tokens</h1>
@@ -49,9 +63,10 @@ export function Tokens({ person }: { person: Person }) {
           <span className="field">Name</span>
           <input name="name" placeholder="GitHub Actions" maxLength={100} required />
         </label>
-        <button className="primary">Make token</button>
+        <button className="primary" disabled={busy}>Make token</button>
       </form>
       {failed}
+      <Old problem={problem} />
       {made && (
         <section className="secret">
           <h2>Copy your token now</h2>
@@ -99,7 +114,7 @@ export function Tokens({ person }: { person: Person }) {
 
 export function People({ person }: { person: Person }) {
   const { data, problem, reload } = useAsk<Person[]>("/people");
-  const { change, problem: failed } = useChange(reload);
+  const { change, busy, problem: failed } = useChange(reload);
   const [invited, setInvited] = useState<{ name: string; code: string } | null>(null);
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -115,7 +130,7 @@ export function People({ person }: { person: Person }) {
     const result = await change(() => ask<{ code: string }>("POST", `/people/${someone.id}/link`));
     if (result) setInvited({ name: someone.name, code: result.code });
   };
-  if (problem) return <p role="alert">{problem}</p>;
+  if (problem && !data) return <p role="alert">{problem}</p>;
   return (
     <>
       <h1>People</h1>
@@ -130,9 +145,10 @@ export function People({ person }: { person: Person }) {
             ))}
           </select>
         </label>
-        <button className="primary">Invite</button>
+        <button className="primary" disabled={busy}>Invite</button>
       </form>
       {failed}
+      <Old problem={problem} />
       {invited && (
         <section className="secret">
           <h2>Send this link to {invited.name}</h2>
@@ -171,7 +187,7 @@ export function People({ person }: { person: Person }) {
                 <td className="actions">
                   {someone.active ? (
                     <>
-                      <button type="button" onClick={() => void renew(someone)}>
+                      <button type="button" disabled={busy} onClick={() => void renew(someone)}>
                         {someone.joined ? "New password link" : "New invitation"}
                       </button>
                       {someone.id !== person.id && (

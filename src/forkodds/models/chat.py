@@ -9,7 +9,8 @@ from typing import Any, Literal, Self
 import httpx
 
 from forkodds.agent import Call, Reply
-from forkodds.models.pace import Pace, TryAgain, check
+from forkodds.models.pace import SERVER_KEY, Pace, TryAgain, check, no_access
+from forkodds.models.prices import Prices
 from forkodds.world import Tool, WorldError
 
 
@@ -59,8 +60,6 @@ class FunctionModel(ChatFormat):
 
 
 class ChatModel(ChatFormat):
-    unit: Literal["tokens"] = "tokens"
-
     def __init__(
         self,
         base_url: str,
@@ -69,8 +68,10 @@ class ChatModel(ChatFormat):
         api_key: str | None = None,
         timeout: float = 300,
         pace: Pace | None = None,
+        prices: Prices | None = None,
     ) -> None:
         self.name = name
+        self._prices = prices
         self._temperature = temperature
         self._pace = pace or Pace(attempts=4)
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -79,6 +80,10 @@ class ChatModel(ChatFormat):
             headers=headers,
             timeout=timeout,
         )
+
+    @property
+    def unit(self) -> Literal["$", "tokens"]:
+        return "$" if self._prices else "tokens"
 
     def __enter__(self) -> Self:
         return self
@@ -103,7 +108,9 @@ class ChatModel(ChatFormat):
         )
         choice = data["choices"][0]
         cut_short = choice.get("finish_reason") in ("length", "content_filter")
-        return _reply(choice["message"], data["usage"]["total_tokens"], cut_short)
+        usage = data["usage"]
+        cost = self._prices.of(usage) if self._prices else usage["total_tokens"]
+        return _reply(choice["message"], cost, cut_short)
 
     def _post(self, body: dict[str, Any]) -> Any:
         """Retry when the server is busy or unreachable. Any other error is raised at once."""
@@ -118,6 +125,8 @@ class ChatModel(ChatFormat):
                 response.raise_for_status()
             except httpx.HTTPStatusError as problem:
                 check(response, problem)
+                if said := no_access(response.status_code, SERVER_KEY, self._http.headers):
+                    raise ConnectionError(said) from None
                 raise
             return response.json()
 
@@ -139,8 +148,16 @@ def _declare(tools: Sequence[Tool]) -> list[dict[str, Any]]:
     ]
 
 
+def text_in(content: Any) -> str:
+    """What was written, also when it comes in parts."""
+    if isinstance(content, list):
+        parts = (part.get("text") if isinstance(part, dict) else part for part in content)
+        return "".join(part for part in parts if isinstance(part, str))
+    return content if isinstance(content, str) else ""
+
+
 def _reply(message: dict[str, Any], cost: float, cut_short: bool) -> Reply:
-    text = message.get("content") or ""
+    text = text_in(message.get("content"))
     # Only what the next request needs. Hidden reasoning is not sent back.
     kept: dict[str, Any] = {"role": "assistant", "content": text}
     calls = message.get("tool_calls") or []

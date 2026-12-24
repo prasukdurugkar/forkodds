@@ -1,6 +1,6 @@
 import { useEffect, useState, type SubmitEvent } from "react";
 import { Command } from "../Command.tsx";
-import { useChange } from "./Admin.tsx";
+import { Old, useChange } from "./Admin.tsx";
 import { ask, useAsk, when, type Person } from "./api.ts";
 
 type State = "waiting" | "sending" | "unknown" | "unclear" | "done" | "refused" | "denied";
@@ -83,7 +83,7 @@ const WORDS = {
 
 export function Refunds({ person }: { person: Person }) {
   const { data, problem, reload } = useAsk<Overview>("/refunds");
-  const { change, problem: failed } = useChange(reload);
+  const { change, busy, problem: failed } = useChange(reload);
   const [open, setOpen] = useState(0);
   useEffect(() => {
     const again = setInterval(() => void reload(), REFRESH);
@@ -104,6 +104,7 @@ export function Refunds({ person }: { person: Person }) {
         {may && !data.only_watch && (
           <button
             type="button"
+            disabled={busy}
             onClick={() => {
               const text = data.stopped
                 ? `Let ${thing}s go out again?`
@@ -128,8 +129,17 @@ export function Refunds({ person }: { person: Person }) {
         </p>
       )}
       {failed}
+      <Old problem={problem} />
       {data.waiting.map((refund) => (
-        <Decision key={refund.id} refund={refund} thing={thing} company={data.company} may={may} decide={decide} />
+        <Decision
+          key={refund.id}
+          refund={refund}
+          thing={thing}
+          company={data.company}
+          may={may}
+          busy={busy}
+          decide={decide}
+        />
       ))}
 
       {data.totals.length > 0 && (
@@ -275,9 +285,10 @@ function Decision(props: {
   thing: Thing;
   company: string;
   may: boolean;
+  busy: boolean;
   decide: (id: number, choice: string) => void;
 }) {
-  const { refund, thing, company, may, decide } = props;
+  const { refund, thing, company, may, busy, decide } = props;
   const words = WORDS[thing];
   const unclear = refund.state === "unclear";
   const choices: [string, string, string][] = refund.place
@@ -317,6 +328,7 @@ function Decision(props: {
               key={choice}
               type="button"
               className={i === 0 ? "primary" : ""}
+              disabled={busy}
               onClick={() => {
                 if (confirm(sure)) decide(refund.id, choice);
               }}
@@ -409,8 +421,8 @@ interface Agent {
 
 export function Agents() {
   const { data, problem, reload } = useAsk<Agent[]>("/agents");
-  const { data: guard } = useAsk<Overview>("/refunds");
-  const { change, problem: failed } = useChange(reload);
+  const { data: guard, problem: unknown } = useAsk<Overview>("/refunds");
+  const { change, busy, problem: failed } = useChange(reload);
   const [made, setMade] = useState("");
   const add = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -422,8 +434,8 @@ export function Agents() {
       form.reset();
     }
   };
-  if (problem) return <p role="alert">{problem}</p>;
-  if (!guard) return null;
+  if (problem && !data) return <p role="alert">{problem}</p>;
+  if (!guard) return unknown ? <p role="alert">{unknown}</p> : null;
   return (
     <>
       <h1>Agents</h1>
@@ -437,9 +449,10 @@ export function Agents() {
           <span className="field">Name</span>
           <input name="name" placeholder="Support bot" maxLength={100} required />
         </label>
-        <button className="primary">Make key</button>
+        <button className="primary" disabled={busy}>Make key</button>
       </form>
       {failed}
+      <Old problem={problem} />
       {made && (
         <section className="secret">
           <h2>Copy the key now</h2>

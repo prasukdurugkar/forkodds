@@ -3,8 +3,10 @@
 import base64
 import csv
 import io
+import json
 import math
 import os
+import sqlite3
 import sys
 import threading
 import time
@@ -17,7 +19,7 @@ from typing import Any
 import anyio
 import anyio.to_thread
 import httpx
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 
 from forkodds.guard import CHECK_EVERY, DAY, CannotDecide, Guard
@@ -34,6 +36,8 @@ AT_ONCE = 60
 """Requests of agents that are worked on at the same time."""
 NEW_KEY = 3600
 """In seconds. How long before the end of a key the guard asks for a new one."""
+PASSED_BACK = ("Retry-After", "Request-Id", "X-Request-Id")
+"""Headers of the company that help an agent's library, or somebody who asks the company."""
 LONGEST = 15
 """In seconds. No request to the company takes longer."""
 
@@ -94,20 +98,29 @@ class RealCompany:
     def __call__(self, call: Call) -> Answer | None:
         headers = dict(call.headers) | ({"Content-Type": call.kind} if call.kind else {})
         address = f"{call.path}?{call.query}" if call.query else call.path
+        within = min(call.within, LONGEST)
+        until = time.monotonic() + within
         try:
-            answer = self._http.request(
+            with self._http.stream(
                 call.method,
                 address,
                 content=call.body or None,
                 headers=headers,
-                timeout=httpx.Timeout(min(call.within, LONGEST), connect=min(call.within, 5)),
-            )
+                timeout=httpx.Timeout(within, connect=min(within, 5)),
+            ) as answer:
+                body = bytearray()
+                for part in answer.iter_bytes():
+                    body += part
+                    if time.monotonic() > until:
+                        return None  # It only drips in.
         except httpx.HTTPError:
             return None
+        told = {name: answer.headers[name] for name in PASSED_BACK if name in answer.headers}
         try:
-            return Answer(answer.status_code, answer.json())
-        except ValueError:
-            return Answer(answer.status_code, {"error": {"message": answer.text[:500]}})
+            return Answer(answer.status_code, json.loads(body), told)
+        except (ValueError, RecursionError):
+            text = body.decode(errors="replace")[:500]
+            return Answer(answer.status_code, {"error": {"message": text}}, told)
 
     def close(self) -> None:
         self._http.close()
@@ -124,7 +137,8 @@ class Messenger:
 
     def __call__(self, text: str) -> None:
         if self._url:
-            threading.Thread(target=self._send, args=[text + self._more], daemon=True).start()
+            text = _harmless(text) + self._more
+            threading.Thread(target=self._send, args=[text], daemon=True).start()
 
     def _send(self, text: str) -> None:
         for pause in (1, 10, 60, None):
@@ -140,6 +154,14 @@ class Messenger:
                     )
                     return
                 time.sleep(pause)
+
+
+def _harmless(text: str) -> str:
+    """An agent wrote a part of it, such as the claim. In a chat, that must not become a link, a
+    button or a call to everybody."""
+    for sign, instead in (("<", "("), (">", ")"), ("](", "] ("), ("://", ": //"), ("@", "(at)")):
+        text = text.replace(sign, instead)
+    return text
 
 
 class Service:
@@ -208,15 +230,21 @@ class Service:
     async def door(self, request: Request) -> Response:
         # In a thread, because the database may be busy, and nobody else should wait for that.
         key = _key(request.headers.get(self.company.agent_key_header, ""))
-        agent = await anyio.to_thread.run_sync(self.ledger.agent, key)
+        try:
+            agent = await anyio.to_thread.run_sync(self.ledger.agent, key)
+        except sqlite3.Error as problem:
+            return self._broken(problem)
         if agent is None:
             text = "This key doesn't work here. Use a key that your ForkOdds page made for agents."
             return _answer(self.company.refusal(text, "guard_wrong_key", 401))
         body = bytearray()
-        async for part in request.stream():
-            body += part
-            if len(body) > MAX_BODY:
-                return _answer(self.company.refusal("That is too much.", "guard_too_much", 413))
+        try:
+            async for part in request.stream():
+                body += part
+                if len(body) > MAX_BODY:
+                    return _answer(self.company.refusal("That is too much.", "guard_too_much", 413))
+        except ClientDisconnect:
+            return Response(status_code=400)  # Nobody reads this any more.
         headers = {name.lower(): value for name, value in request.headers.items()}
         if self._places is None or self._threads is None:
             self._places = anyio.Semaphore(AT_ONCE)
@@ -238,8 +266,16 @@ class Service:
         try:
             # A refund that was started is finished, even if the agent hangs up in the middle.
             return _answer(await anyio.to_thread.run_sync(work, limiter=self._threads))
+        except sqlite3.Error as problem:
+            return self._broken(problem)
         finally:
             self._places.release()
+
+    def _broken(self, problem: sqlite3.Error) -> Response:
+        print(
+            f"The guard can't use its records, so it holds everything: {problem}", file=sys.stderr
+        )
+        return _answer(self.guard.broken())
 
     # The page for people.
 

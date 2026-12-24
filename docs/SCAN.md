@@ -56,7 +56,7 @@ Each finding is one of two kinds:
 | What | What it does by itself |
 |---|---|
 | LangChain's `ToolRetryMiddleware` | Runs every tool up to three times, unless you name some |
-| LangGraph's `RetryPolicy` | Runs a node up to three times, also when an answer timed out |
+| LangGraph's `RetryPolicy` | Runs a node up to three times. That includes errors that it doesn't know, such as a timeout from Stripe's library or `httpx`. Python's own `TimeoutError`, and a timeout from `requests`, end the node at once |
 | `tenacity`, `backoff`, `stamina`, `p-retry` and other retry helpers | Run your function again after any error, unless you say which |
 | `axios-retry` | Also repeats a POST when the connection breaks |
 | CrewAI with MCP servers | Sends a call again after 30 or 60 seconds without an answer, up to three times in all |
@@ -72,6 +72,8 @@ A retry with one key for all tries is fine, and so is one that only waits after 
 ### no-key
 
 **A second call is a second payment.** An AI that gets no answer often calls its tool again. The scan reports tools that pay, order or book without a key. For calls it knows well (Stripe and Razorpay), that is something to fix. For others, it is worth a look.
+
+For Razorpay, a key needs at least 10 characters. A shorter one is refused.
 
 It leaves a full Stripe refund alone, because Stripe refuses a second one. A refund of a part has no such protection.
 
@@ -109,6 +111,7 @@ Below the findings is a list of the tools that change something, and what protec
 | a new key each time | A key that doesn't help |
 | fixed key | A key that is made in your code |
 | key from the AI or caller | The key is passed on as it came. If the AI invents it, it can invent another one |
+| can't tell, it is made elsewhere | A part of the request comes from code that the scan can't see. It may hold a key |
 | looks at its own list | Your code checks what was done before |
 
 "a POST" means that the tool sends something, but the code doesn't say what. The list is meant for reading: it doesn't fail a build.
@@ -121,6 +124,8 @@ Write `forkodds: ok` in a comment on the line, or on the line above, and say why
 # forkodds: ok - the bank refuses a second one with the same reference
 bank.post("/refund", json=body)
 ```
+
+The comment covers the whole call, also when it goes over several lines.
 
 The scan still counts these lines, so nobody can hide one without a trace.
 
@@ -173,25 +178,25 @@ Start with the scan. Fix what it finds. Then test, because an AI can do harm wit
 
 Good enough to show you where to look, not good enough to trust blindly. We measured it on 24 December 2026.
 
-We took 79 public projects (6,540 files), found with fixed searches for agents that handle payments, orders or bookings. We hadn't used any of them to build the scan. We ran it once, and read the code behind each finding ourselves:
+We took 134 public projects (8,264 files), found with fixed searches for agents that handle payments, orders or bookings. We hadn't used any of them to build the scan. We did this in two rounds, of 79 and 55 projects, and improved the scan in between. In each round we ran it once, and read the code behind each finding ourselves:
 
 | | |
 |---|---|
-| Projects where it said nothing | 62 of 79 |
-| Findings | 32, in 17 projects |
+| Projects where it said nothing | 111 of 134 |
+| Findings | 41, in 23 projects |
 | Marked "to fix" | 0 |
-| Marked "worth a look" | 32 |
-| Right | 20 |
-| Wrong, or the code already protected itself | 12 |
+| Marked "worth a look" | 41 |
+| Right | 25 |
+| Wrong, or the code or the service already protected itself | 16 |
 
-So about 6 in 10 were right. A typical right one: a tool that places an order in a shop, with no key and no other protection. A typical wrong one: a tool that may only be used once for each preview, which the scan didn't understand.
+So about 6 in 10 were right, in both rounds. A typical right one: a tool that places an order in a shop, with no key and no other protection. A typical wrong one: a tool that may only be used once for each preview, which the scan didn't understand.
 
 What you should know about these numbers:
 
 - **"To fix" is rare, and not measured well.** In an earlier batch, two of three were wrong. We then made the rule strict: only calls whose behaviour we know. Since then we have seen too few to say how often they are right.
 - **We don't know how many mistakes it misses.** It says nothing when it isn't sure what a call does.
 - We judged the findings ourselves. Nobody else has checked them, and no maintainer has confirmed one.
-- After this count we taught it more names for a key, such as `client_order_id`. That removes some of the wrong ones. We haven't measured again.
+- After each round we fixed the causes of some wrong findings. The table shows what it said before that. We haven't measured on new projects since.
 
 It is quick: a project with 1,800 files took about 10 seconds on our laptop, and most take less than one.
 
@@ -199,7 +204,7 @@ It is quick: a project with 1,800 files took about 10 seconds on our laptop, and
 
 - **Prove that you are safe.** It only sees mistakes that show in the code, and only ways that it knows.
 - **See inside other services.** If a shop's system refuses a second order by itself, the scan can't know. That is why such findings are only worth a look.
-- **Read other languages**, or notebooks (`.ipynb`). Files it can't read are named, so you know what is missing.
+- **Read other languages**, or notebooks (`.ipynb`) and `.vue`, `.svelte` and `.astro` files. Those, and code files that it can't read or only in part, are named, so you know what is missing. Files in other languages aren't counted. If it could read none, it ends with 3, so that an empty result doesn't look like a clean one.
 - **Follow everything.** It gives up when a function is chosen while the program runs, or when two functions in different files have the same name.
 - It skips tests, `node_modules`, virtual environments, and folders for built code such as `dist`.
 

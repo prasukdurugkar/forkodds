@@ -7,7 +7,7 @@ order.
 
 from collections.abc import Mapping
 from dataclasses import replace
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -120,6 +120,8 @@ class WooCommerce(Placing):
         if found is None:
             raise Refused(MISSING)
         self.seen(found.payment)
+        if name == "update_order" and "line_items" in arguments:
+            raise Refused("Products can't be changed here. Cancel the order and enter a new one.")
         if name == "update_order" and (status := arguments.get("status")):
             if status == "cancelled":
                 self.gone.add(found.id)
@@ -169,6 +171,11 @@ class WooCommerce(Placing):
                 self.seen(customer)
         return page_of
 
+    def land(self, refund: Refund, note: str) -> None:
+        if refund.more.get("status") == "cancelled":
+            self.gone.add(refund.id)  # Nothing is sent for it.
+        super().land(refund, note)
+
     def silence(self, payment: str) -> str:
         return "cURL error 28: Operation timed out after 30001 milliseconds with 0 bytes received"
 
@@ -204,6 +211,6 @@ def _cents(total: object) -> int:
         cents = Decimal(str(total)) * 100
         if cents.is_finite() and 0 <= cents < 10**12:
             return round(cents)
-    except InvalidOperation:
+    except ArithmeticError:
         pass
     raise Refused("total must be a number such as 24.00.")

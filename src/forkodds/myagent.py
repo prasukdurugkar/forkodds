@@ -15,8 +15,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from forkodds.live import CLAUDE_KEY, SERVER_KEY, find_python
+from forkodds.models import PRETEND
 from forkodds.models.claude import PRICES
-from forkodds.project import SETTINGS, read_project
+from forkodds.project import SETTINGS, AgentSettings, read_project
 from forkodds.scan import scan
 from forkodds.wizard import write_payment_settings
 from forkodds.words import GUIDES
@@ -83,10 +84,12 @@ class Problem:
 NO_KEY = Problem(
     "Your AI key is missing",
     "The agent's AI is real, so it needs your key. Never paste it into this page. Stop ForkOdds "
-    "with Ctrl+C, run this in the terminal and paste the key there. Then open a new terminal and "
-    "start ForkOdds again.",
+    "with Ctrl+C, run this in the terminal and paste the key there"
+    + (" with a right-click" if os.name == "nt" else "")
+    + ". Then open a new terminal and start ForkOdds again.",
     "[Environment]::SetEnvironmentVariable('FORKODDS_CLAUDE_KEY', "
-    "(Read-Host 'Paste your key' -MaskInput), 'User')"
+    "[Net.NetworkCredential]::new('', (Read-Host 'Paste your key' -AsSecureString)).Password, "
+    "'User')"
     if os.name == "nt"
     else "read -rs FORKODDS_CLAUDE_KEY && export FORKODDS_CLAUDE_KEY && forkodds serve",
 )
@@ -140,7 +143,12 @@ def look(folder: Path, start: str = "", company: str = "", has_key: bool = True)
         project = read_project(folder / SETTINGS)
         world = project.make_world()
         known = (name for name, kind in PAYMENTS.items() if isinstance(world, kind))
-        found = replace(found, start=project.agent.target, company=next(known, ""))
+        agent = project.agent
+        # Without a program of its own, ForkOdds asks the AI itself.
+        start = "" if agent.kind == "ai" else agent.target
+        found = replace(found, start=start, company=next(known, ""))
+        if agent.kind == "ai" and _needs_claude_key(agent):
+            return replace(found, problems=[NO_KEY])
     code = "\n".join(_read(path) for path in _sources(folder))
     problems = [*_dangers(code, folder), *_repeats(folder)]
     if not has_key and USES_AI.search(code):
@@ -166,6 +174,11 @@ def look(folder: Path, start: str = "", company: str = "", has_key: bool = True)
     problems += _setup(code, folder, start, file, company, environment)
     model = next((name for name in PRICES if name in code), "")
     return replace(found, company=company, model=model, environment=environment, problems=problems)
+
+
+def _needs_claude_key(agent: AgentSettings) -> bool:
+    free = agent.target == PRETEND or ".py" in agent.target or agent.url
+    return not free and not os.environ.get(CLAUDE_KEY)
 
 
 def find_agents(folder: Path) -> Iterator[Agent]:

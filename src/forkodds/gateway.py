@@ -22,7 +22,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from forkodds import mcp
 from forkodds.guard.companies import Answer
-from forkodds.world import Tool
+from forkodds.world import LEFT_OUT, Tool
 
 MAX_REQUEST = 50_000_000
 """In bytes. Agents send their whole history, sometimes with pictures."""
@@ -419,6 +419,7 @@ def call_api(
         sent |= body if is_form else {}  # All text, like the address.
         arguments = {key: _from_text(value, schema.get(key, {})) for key, value in sent.items()}
         arguments |= body if isinstance(body, Mapping) and not is_form else {}
+        arguments = dict.fromkeys(tool.may_leave_out, LEFT_OUT) | arguments
         answer = session.ask(ToolRequest(tool.name, arguments))
         if tool.errors and answer.outcome:
             problem, status = tool.errors(answer.output)

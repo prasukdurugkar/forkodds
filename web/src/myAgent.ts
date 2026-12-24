@@ -54,10 +54,12 @@ export function useMyAgent(secret: string) {
   const [found, setFound] = useState<Found | null>(null);
   const [state, setState] = useState<"looking" | "ready" | "missing" | "locked">("looking");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const ask = useCallback(
     async (path: "look" | "example", place: Partial<Place>) => {
       setError("");
+      setBusy(true);
       try {
         const response = await fetch(`/api/agent/${path}`, {
           method: "POST",
@@ -75,6 +77,8 @@ export function useMyAgent(secret: string) {
       } catch {
         setState((old) => (old === "ready" ? old : "missing"));
         setError("ForkOdds doesn't answer. Check that it's still running in your terminal.");
+      } finally {
+        setBusy(false);
       }
     },
     [secret],
@@ -82,5 +86,5 @@ export function useMyAgent(secret: string) {
 
   useEffect(() => void ask("look", {}), [ask]);
 
-  return { found, state, error, look: (place: Partial<Place>) => ask("look", place), example: (company: Company) => ask("example", { company }) };
+  return { found, state, error, busy, look: (place: Partial<Place>) => ask("look", place), example: (company: Company) => ask("example", { company }) };
 }

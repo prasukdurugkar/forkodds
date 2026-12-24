@@ -34,7 +34,11 @@ runs:
         SOURCE: ${{ github.action_path }}
       run: |
         python -m venv "$RUNNER_TEMP/forkodds"
-        "$RUNNER_TEMP/forkodds/bin/pip" install --quiet "$SOURCE"
+        # Windows has another name for the folder with the programs.
+        programs="$RUNNER_TEMP/forkodds/bin"
+        if [ -d "$RUNNER_TEMP/forkodds/Scripts" ]; then programs="$RUNNER_TEMP/forkodds/Scripts"; fi
+        echo "FORKODDS_PROGRAMS=$programs" >> "$GITHUB_ENV"
+        "$programs/python" -m pip install --quiet "$SOURCE"
     - name: Test the agent
       shell: bash
       env:
@@ -49,7 +53,7 @@ runs:
         export PATH="$FORKODDS_PATH"  # The agent finds the same programs as in earlier steps.
         # Split into words on purpose, so that several arguments can be given.
         # shellcheck disable=SC2086
-        "$RUNNER_TEMP/forkodds/bin/forkodds" test "$SETTINGS" "${options[@]}" $ARGUMENTS
+        "$FORKODDS_PROGRAMS/forkodds" test "$SETTINGS" "${options[@]}" $ARGUMENTS
     - name: Keep the report
       if: always()
       uses: actions/upload-artifact@v7

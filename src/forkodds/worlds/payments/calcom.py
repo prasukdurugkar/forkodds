@@ -238,6 +238,9 @@ class CalCom(Placing):
             at += timedelta(minutes=MINUTES)
         return _good(days)
 
+    def most_harm(self) -> float:
+        return super().most_harm() + len(OTHERS)
+
     def silence(self, payment: str) -> str:
         return "The request to api.cal.com timed out. No answer was received."
 
@@ -294,12 +297,18 @@ def _booking(uid: str, email: str, name: str, start: str, status: str) -> dict[s
     }
 
 
+NO_TIME = "start must be a time such as 2026-01-06T10:00:00Z"
+
+
 def _time(text: str) -> datetime:
     try:
         at = datetime.fromisoformat(text)
-    except ValueError:
-        raise Refused("start must be a time such as 2026-01-06T10:00:00Z") from None
-    return (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(UTC)
+        at = (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(UTC)
+    except (ValueError, OverflowError):
+        raise Refused(NO_TIME) from None
+    if not 1970 <= at.year < 2200:  # Near the ends of the calendar, nothing can be added.
+        raise Refused(NO_TIME)
+    return at
 
 
 def _text(at: datetime) -> str:

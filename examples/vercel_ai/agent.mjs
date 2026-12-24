@@ -41,3 +41,6 @@ await generateText({
   tools: { refund, show_refunds: showRefunds },
   stopWhen: stepCountIs(50),
 });
+
+// After a call without an answer, Stripe's library can keep a program open for 80 seconds more.
+process.exit();

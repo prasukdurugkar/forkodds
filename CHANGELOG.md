@@ -2,11 +2,28 @@
 
 ## 0.7.0
 
-- New: `forkodds scan` reads your code and points at the lines that let an AI pay, order or book twice, each with a fix. It takes seconds, needs no key, and reads Python, JavaScript and TypeScript. It knows what LangChain, LangGraph, CrewAI, the OpenAI Agents SDK and common retry helpers do by themselves. There is a GitHub Action, a pre-commit hook, and a tool for AI assistants. On 79 public projects it had never seen, 20 of its 32 findings were right. [What it finds, and how good it is](docs/SCAN.md)
+- New: `forkodds scan` reads your code and points at the lines that let an AI pay, order or book twice, each with a fix. It takes seconds, needs no key, and reads Python, JavaScript and TypeScript. It knows what LangChain, LangGraph, CrewAI, the OpenAI Agents SDK and common retry helpers do by themselves. There is a GitHub Action, a pre-commit hook, and a tool for AI assistants. On 134 public projects it had never seen, 25 of its 41 findings were right. [What it finds, and how good it is](docs/SCAN.md)
 - The pretend Razorpay now does what a real Razorpay test account did. It no longer refuses a second refund without a key while the first is on its way. So the odds for Razorpay refunds go up: with the pretend AI, from about 1 in 130 runs to about 1 in 67. A comparison with an older report says that the test changed.
 - New: `tests/real_razorpay.py` asks a real Razorpay test account and the pretend one the same questions. [What it found](docs/PAYMENTS.md#what-a-real-razorpay-test-account-did)
 - Fixed: `forkodds test refunds-no-reference --ai pretend` tested nothing. The pretend AI sent a reference that this older bank has no place for, so every payment was refused.
 - The report page shows the answer of `--compare-with`: worse, better, or no clear change. Before, only the terminal did.
+- **More correct odds for rare disasters.** When a single ordinary run went wrong by bad luck, the headline jumped from, say, 1 in 9,000 to 1 in 100, and `--compare-with` could call an unchanged agent worse. In 1,800 comparisons of an agent with itself, that now happens in 0.4%. Before, it was 4% to 5% for such rare disasters.
+- The guard with `once = false` paid the same claim twice if the amounts differed. Now a person has to agree. `Ticket-2` and `ticket-2` are the same claim.
+- The guard says that it holds everything when its own records can't be written, and `/healthz` says so too. Before, agents got an empty error after half a minute.
+- The guard answers a repeat with the refund that went out, also when a later one for the same payment waits for a person. It passes on `Retry-After` and the company's request id, keeps the agent's `Stripe-Version`, and gives up on an answer that only drips in.
+- What an agent writes can't become a link or a call to everybody in the guard's chat messages.
+- Two dashboards on one computer no longer sign each other out. **You have to sign in once more after this update.**
+- `forkodds mcp` keeps running after messages that make no sense, and a running test ends with it, also when the assistant is ended the hard way.
+- An agent program that uses its tools for ever without asking its AI is stopped after 300 calls. Before, the test never ended.
+- Odd input from an AI, such as an empty id or an amount of `NaN`, is refused as the real company would. Before, some of it ended the test. The pretend payouts refuse less than 100 paise, and the pretend Razorpay refunds everything when a web request leaves out the amount.
+- A `limit` that no run can reach is refused, because every agent would pass. So is `--failure-runs 0`.
+- Wrong options, and a report that can't be written, are found before a test and not after it.
+- Settings and instructions saved as UTF-16, as older versions of PowerShell do, can be read. A stress test and a normal one are no longer compared.
+- A model at another address (`ai` with `url`) can have `prices`, so that `max_dollars` works for it.
+- Clearer messages for a first try: a missing or wrong key names the variable and says how to set it, an agent in Node.js that lacks a package says `npm install`, and a misspelled option or `world` gets a suggestion. On the page, a test without a key says so. Before, it ended with "ForkOdds closed before the test was done".
+- The example for the Vercel AI SDK no longer waits 80 seconds after a refund without an answer.
+- When an AI refuses many requests at once because it's busy, a test waits a second or two and goes on. Before, it stood still for a minute.
+- The command that saves your key also works in Windows PowerShell 5.1.
 - New: `forkodds --version`.
 - When port 8318 is in use, the guard and the dashboard say why, and which command to use instead.
 

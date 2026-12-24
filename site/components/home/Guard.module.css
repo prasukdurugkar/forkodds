@@ -82,7 +82,7 @@
 
 .notes [data-held] {
   --go: calc(50cqw - 6.9rem);
-  background: #76839a;
+  background: #5b667b;
 }
 
 @keyframes pay {

@@ -300,7 +300,8 @@ def file(tmp_path: Path) -> Path:
 @pytest.mark.parametrize("company", COMPANIES)
 def test_one_command_writes_settings_that_work(company: str, file: Path) -> None:
     said = write_payment_settings(file, company)
-    assert "forkodds test --ai pretend" in said
+    assert "Try it for free:      forkodds test " in said
+    assert f"{file} --ai pretend".strip('"') in said.replace('"', "")
     world = read_project(file).make_world()
     assert isinstance(world, PaymentCompany)
     assert world.shop.cases == COMPANIES[company].usual.cases

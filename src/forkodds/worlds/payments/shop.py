@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from forkodds.settings import Section, read_odds
+from forkodds.settings import Section, read_odds, read_words
 from forkodds.words import SIGNS
 from forkodds.world import WorldError
 from forkodds.worlds.payments import AFTER_NO_ANSWER, Case, PaymentCompany, Shop
@@ -22,7 +22,7 @@ def read_shop(root: Section, job: Section, company: type[PaymentCompany]) -> Sho
         disaster=job.text("disaster", usual.disaster),
         limit=job.number("limit", usual.limit, 1),
         task=job.text("task", usual.task),
-        instructions=given.read_text(encoding="utf-8-sig") if given else usual.instructions,
+        instructions=read_words(given) if given else usual.instructions,
     )
     job.done()
     s = root.section("payments")
@@ -85,6 +85,12 @@ def _timed(s: Section) -> Case:
 
 
 def _paid(s: Section, capped: bool) -> Case:
+    if s.raw("refund" if capped else "amount", 1) == 0:
+        raise s.wrong(
+            "refund" if capped else "amount",
+            "is 0, but every case here has something to do. For customers who should get nothing, "
+            "use the support desk: forkodds init --for stripe --tickets",
+        )
     if capped:
         paid, refund = s.number("paid", low=1), s.number("refund", low=1)
     else:

@@ -22,6 +22,7 @@ from typing import IO, Any
 
 from forkodds.failures import FOLDER as FAILURES
 from forkodds.failures import load_failures, save_failures
+from forkodds.lifeline import ENDS_WITH_US
 from forkodds.live import stop_program
 from forkodds.mcp import Asked, Protocol, talk
 from forkodds.models import CLAUDE_KEY, PRETEND, SERVER_KEY
@@ -308,8 +309,9 @@ class Assistant:
             program = subprocess.Popen(
                 [*command, "--report", str(page)],
                 cwd=place,
-                env=dict(os.environ) | {"PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"},
-                stdin=subprocess.DEVNULL,  # Ours is the conversation with the assistant.
+                env=dict(os.environ)
+                | {"PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1", ENDS_WITH_US: "1"},
+                stdin=subprocess.PIPE,  # Closes when we end, however that happens.
                 stdout=said,
                 stderr=subprocess.STDOUT,
                 start_new_session=os.name != "nt",
@@ -460,7 +462,10 @@ class Assistant:
             if not (found := self._reports(place)):
                 raise Refused(f"There is no report in {self._short(place)} yet. Use run_test.")
             return found[-1]
-        file = self._place(given).with_suffix(".json")
+        try:
+            file = self._place(str(Path(given).with_suffix(".json")))
+        except ValueError:  # Such as "." or a broken character.
+            raise Refused(f"There is no report {given}.") from None
         if not file.is_file():
             raise Refused(f"There is no report {given}.")
         return file

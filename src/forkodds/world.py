@@ -355,6 +355,8 @@ class Parameter:
     required: bool
 
 
+LEFT_OUT = "(left out)"
+"""Stands for an input that a web request didn't have, but could have had."""
 AskTool = Callable[[str, dict[str, Any]], tuple[str, str]]
 """Uses a tool by its name, and gives its outcome and what it said."""
 WebAnswer = Callable[[AskTool, Mapping[str, str], Any], tuple[Any, int] | None]
@@ -373,6 +375,8 @@ class Tool:
     """The method and path of a tool that came from an OpenAPI file."""
     headers: Mapping[str, str] = field(default_factory=dict, hash=False)
     """Headers that hold an input, such as an idempotency key, for agents that use the route."""
+    may_leave_out: tuple[str, ...] = ()
+    """Inputs that the web address doesn't need, although the tool does."""
     errors: Callable[[str], tuple[Any, int]] | None = field(default=None, hash=False)
     """How a real company's API would send this error: the body and the status."""
     web: WebAnswer | None = field(default=None, hash=False)
@@ -397,8 +401,13 @@ class Tool:
         if not isinstance(arguments, Mapping):
             raise ValueError("arguments must be a JSON object")
         if self.given is not None:
-            check_json(self.given, arguments, "")
-            return dict(arguments)
+            schema, given = self.given, dict(arguments)
+            if missing := [key for key in self.may_leave_out if given.get(key) == LEFT_OUT]:
+                needed = [key for key in schema.get("required") or () if key not in missing]
+                schema = {**schema, "required": needed}
+                given = {key: value for key, value in given.items() if key not in missing}
+            check_json(schema, given, "")
+            return given
         unknown = [str(name) for name in arguments if name not in {p.name for p in self.parameters}]
         if unknown:
             raise ValueError(f"unknown argument {unknown[0]}")
@@ -424,12 +433,18 @@ JSON_KINDS: dict[str, tuple[type, ...]] = {
 }
 
 
+TOO_BIG = 2**63
+"""Real systems keep numbers in 64 bits."""
+
+
 def check_json(schema: Mapping[str, Any], value: object, name: str) -> None:
     """Refuse arguments that a real backend would refuse too: wrong types and missing fields.
 
     It knows the parts of JSON Schema that tool lists use most, and lets the rest through.
     """
     what = name or "arguments"
+    if isinstance(value, int | float) and not abs(value) < TOO_BIG:  # Also not a number at all.
+        raise ValueError(f"{what} is not a number that can be used")
     kinds = schema.get("type")
     kinds = [kinds] if isinstance(kinds, str) else list(kinds or [])
     if kinds:

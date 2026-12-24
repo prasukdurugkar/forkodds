@@ -71,8 +71,7 @@ class Protocol:
         wanted = meta.get(f"{META}protocolVersion") if isinstance(meta, Mapping) else None
         modern = wanted is not None or method == "server/discover"
         if modern:
-            assert meta is None or isinstance(meta, Mapping)
-            self._check(wanted, meta or {})
+            self._check(wanted, meta if isinstance(meta, Mapping) else {})
         about: Message = {"resultType": "complete"} if modern else {}
         if method == "server/discover":
             about |= {
@@ -96,7 +95,7 @@ class Protocol:
             return about | {"tools": list(self.tools)} | (KEEP if modern else {})
         if method == "tools/call":
             name, inputs = given.get("name"), given.get("arguments") or {}
-            if name not in {tool["name"] for tool in self.tools}:
+            if not any(tool["name"] == name for tool in self.tools):
                 raise ProtocolError(-32602, f"Unknown tool: {name}")
             if not isinstance(inputs, Mapping):
                 raise ProtocolError(-32602, "arguments must be an object.")
@@ -137,7 +136,8 @@ def talk(protocol: Protocol, read: IO[bytes], write: IO[bytes]) -> None:
     going: dict[Any, Asked] = {}
 
     def send(message: Message) -> None:
-        line = json.dumps(message, ensure_ascii=False).encode() + b"\n"
+        # Only plain characters, because an assistant may send half an emoji and get it back.
+        line = json.dumps(message).encode() + b"\n"
         with lock:
             try:
                 write.write(line)
@@ -145,12 +145,16 @@ def talk(protocol: Protocol, read: IO[bytes], write: IO[bytes]) -> None:
             except (OSError, ValueError):
                 pass  # The assistant is gone. Reading will notice.
 
-    def use(message: Mapping[str, Any], asked: Asked) -> None:
+    def answer_to(message: Any, asked: Asked | None = None) -> Message | None:
         try:
-            answer = protocol.answer(message, asked)
+            return protocol.answer(message, asked)
         except Exception as problem:  # One broken tool must not end the others.
-            print(f"{type(problem).__name__}: {problem}", file=sys.stderr, flush=True)
-            answer = _wrong(message["id"], ProtocolError(-32603, "ForkOdds had an error."))
+            said = f"{type(problem).__name__}: {problem}"
+            print(said.encode("ascii", "replace").decode(), file=sys.stderr, flush=True)
+            return _wrong(message["id"], ProtocolError(-32603, "ForkOdds had an error."))
+
+    def use(message: Mapping[str, Any], asked: Asked) -> None:
+        answer = answer_to(message, asked)
         going.pop(message["id"], None)
         if answer and not asked.cancelled.is_set():
             send(answer)
@@ -160,8 +164,8 @@ def talk(protocol: Protocol, read: IO[bytes], write: IO[bytes]) -> None:
             continue
         try:
             message = json.loads(line)
-        except ValueError:
-            send(_wrong(None, ProtocolError(-32700, "This is not JSON.")))
+        except (ValueError, RecursionError):
+            send(_wrong(None, ProtocolError(-32700, "This is not JSON that I can read.")))
             continue
         method = message.get("method") if isinstance(message, Mapping) else None
         if method == "notifications/cancelled":
@@ -173,7 +177,7 @@ def talk(protocol: Protocol, read: IO[bytes], write: IO[bytes]) -> None:
             asked = Asked(tell=_progress(message, send))
             going[message["id"]] = asked
             threading.Thread(target=use, args=(message, asked), daemon=True).start()
-        elif answer := protocol.answer(message):
+        elif answer := answer_to(message):
             send(answer)
     for asked in list(going.values()):
         asked.cancelled.set()

@@ -127,11 +127,11 @@
   transition: opacity 0.3s;
 }
 
-.again:hover:not(:disabled) {
+.again:hover:not([aria-disabled="true"]) {
   text-decoration: underline;
 }
 
-.again:disabled {
+.again[aria-disabled="true"] {
   opacity: 0;
 }
 
